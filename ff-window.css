@@ -1,0 +1,162 @@
+/* One panel is the entire client area. Browser margins are only a preview mat. */
+body{align-items:center;justify-content:center;overflow:hidden}
+#workspace{
+  position:relative;isolation:isolate;overflow:hidden;
+  width:min(990px,100vw);height:min(660px,100dvh);
+  --gutter:clamp(25px,4.45vw,44px);
+  --inset:clamp(26px,5.6vh,42px);
+  --control:32px;
+}
+.native #workspace{width:100vw;height:100dvh;border-radius:0;border:none;box-shadow:none;outline:none}
+.native body{user-select:none}
+.edge{z-index:1}
+main{width:100%;height:100%;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
+.inside{position:relative;padding:var(--inset) var(--gutter);display:grid;gap:clamp(17px,3.65vh,28px);max-width:1280px;margin:0 auto}
+.home .inside{min-height:100%;grid-template-rows:minmax(165px,1fr) auto auto auto}
+.home .hero{min-height:0}
+.home .hero .scene{height:100%;top:0;max-height:280px}
+.detail .inside{padding-top:calc(var(--inset) + 43px);align-content:start}
+#workspace .quota{height:clamp(70px,13.8vh,96px)}
+#workspace .timeline{gap:15px}
+#workspace .shelf{padding-top:20px}
+#workspace .balance strong:not(.long){font-size:clamp(80px,16vh,120px)}
+#workspace .balance{gap:12px}
+#workspace .status{height:var(--control)}
+.controls{
+  position:absolute;top:var(--inset);right:var(--gutter);z-index:6;
+  display:flex;gap:5px;align-items:center;color:var(--muted)
+}
+.native-controls{display:none}
+.native .native-controls{display:flex;gap:4px;padding-left:12px;margin-left:7px;border-left:1px solid var(--rule)}
+.controls button{height:var(--control);width:var(--control);position:relative;display:grid;place-items:center;border-radius:8px}
+.controls button:hover,.controls button[aria-expanded=true]{background:var(--wash);color:var(--accent)}
+.controls [data-window=close]:hover{color:#fff;background:#bf3136}
+.controls i,.controls [data-window]:before,.controls [data-window=close]:after{content:"";height:1.5px;width:12px;background:currentColor;display:block;position:absolute}
+.controls [data-window=maximize]:before{height:10px;width:10px;background:none;border:1.4px solid;border-radius:1px}
+.controls [data-window=close]:before{transform:rotate(45deg);width:15px}
+.controls [data-window=close]:after{transform:rotate(-45deg);width:15px}
+#menuButton i{height:2px;width:17px;box-shadow:0 -5px currentColor,0 5px currentColor;border-radius:1px}
+#themesButton i{width:17px;height:17px;border-radius:50%;border:1.5px solid currentColor;background:linear-gradient(112deg,transparent 47%,currentColor 48%,currentColor 93%)}
+.popover{
+  z-index:7;position:absolute;right:var(--gutter);top:calc(var(--inset) + var(--control) + 10px);
+  border:1px solid var(--rule);background:var(--surface);color:var(--ink);border-radius:14px;
+  max-height:calc(100% - var(--inset) - 65px);overflow:auto;overscroll-behavior:contain;
+  box-shadow:0 9px 34px #0002;animation:pop .24s var(--spring);transform-origin:95% top
+}
+#pages{display:grid;grid-template-columns:1fr;gap:2px;padding:7px}
+#pages button{padding:10px 34px}
+#tray{padding:18px;width:min(514px,100% - 2 * var(--gutter))}
+#choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px 11px;padding:3px}
+#choices button{min-width:0;grid-template-columns:minmax(0,1fr)}
+#choices canvas{height:clamp(42px,8.6vh,69px)}
+#floating:not(:empty){position:absolute;top:calc(var(--inset) - 6px);left:var(--gutter);background:var(--surface);padding:4px 14px;z-index:2}
+.resize{position:fixed;z-index:12}
+.n,.s{left:8px;right:8px;height:5px}
+.e,.w{top:8px;bottom:8px;width:5px}
+.ne,.nw,.sw,.se{width:9px;height:9px}
+.n,.ne,.nw{top:0}
+.s,.se,.sw{bottom:0}
+.w,.sw,.nw{left:0}
+.e,.ne,.se{right:0}
+
+/* The breathing field and shield are both physically clipped by the dialog. */
+#layer{padding:15px;background:color-mix(in srgb,var(--page) 61%,transparent)}
+#layer.wait{color:var(--ink);outline:none}
+#workspace:has(.wait) .controls button:hover{color:var(--accent)}
+.waiting{
+  position:relative;isolation:isolate;overflow:hidden;
+  width:min(100%,456px,calc(100dvh - 124px));margin:auto;flex-shrink:0;
+  background:var(--surface);border:1px solid var(--rule);border-radius:var(--panelR);
+  text-align:center;animation:pop .38s var(--spring)
+}
+.breathingArea{position:relative;aspect-ratio:1;width:100%;display:grid;place-items:center}
+.waitReadout{width:44%;position:relative;font-size:16px;color:var(--muted);font-weight:550}
+.waitReadout .scene{position:relative;width:70%;height:auto;aspect-ratio:336/196;margin:0 auto 5px}
+.waiting .ground{opacity:.7}
+.waitReadout>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.waitReadout .digits{display:inline-flex;font-family:var(--display);font-size:clamp(38px,7.8vh,60px);margin-bottom:6px;color:var(--ink);line-height:1.08}
+.waitActions{display:flex;justify-content:center;align-items:center;gap:15px;padding:0 10px 27px}
+.waitActions button{padding:9px 19px;font-size:14px;border-radius:24px}
+.waitActions .cancelWait{color:var(--surface);background:var(--ink);border:0;padding:11px 30px;border-radius:var(--buttonR)}
+.waitActions .cancelWait:hover{background:var(--accent);color:var(--onAccent)}
+.skip{color:var(--muted);border:1px solid var(--rule)}
+.shield{border-radius:inherit}
+#layer .dialog{border-radius:min(20px,var(--buttonR))}
+#layer .dialog .dialogInside{padding:27px}
+#layer .timeTitle canvas{max-height:100px}
+
+.band{cursor:crosshair}
+.band .probe{
+  position:absolute;top:-32px;transform:translateX(-50%);padding:3px 8px;
+  color:var(--surface);background:var(--ink);white-space:pre;border-radius:5px;
+  font-size:13px;font-weight:650;pointer-events:none;z-index:2
+}
+.band:has(.probe:not([hidden])):after{content:"";position:absolute;left:var(--x);inset-block:0;width:1px;background:var(--ink);pointer-events:none}
+.wave{display:none}
+[data-theme=obsidian] .band{height:clamp(42px,8vh,62px)}
+[data-theme=obsidian] .wave{display:block;width:100%;height:100%;position:absolute;inset:0}
+[data-theme=obsidian] .band i{visibility:hidden}
+[data-theme=obsidian] .needle{background:#f6fffe;box-shadow:0 0 0 1px #0004}
+[data-theme=obsidian] .needle:before{top:0;background:#c3fff5;box-shadow:0 0 0 3px #2dd4bf44}
+[data-theme=obsidian] .action{background:#162027}
+[data-theme=obsidian] .quota{background:#12151e}
+[data-theme=obsidian] .quota-base{
+  mask-image:linear-gradient(to right,#0009 0 190px,#000 280px calc(100% - 185px),#0009 calc(100% - 115px));
+}
+[data-theme=post] #workspace:after{content:'';position:absolute;bottom:0;left:0;width:100%;height:6px;background:repeating-linear-gradient(-45deg,#234b7b 0 17px,transparent 17px 26px,#b6422d 26px 43px,transparent 43px 52px)}
+[data-theme=post] #workspace .ground{clip-path:inset(7px 0)}
+@media(min-width:1100px) and (min-height:800px){
+  .native #workspace{--gutter:clamp(56px,6vw,108px);--inset:clamp(48px,6.6vh,92px)}
+  .native .inside{gap:4.8vh}
+  .native .hero .scene{top:50%;transform:translate(-50%,-50%);max-height:370px}
+  .native #workspace .quota{height:clamp(90px,11vh,145px)}
+}
+@media(max-height:610px){
+  #workspace{--inset:24px;--control:30px}
+  #workspace .inside{gap:17px}
+  #workspace .shelf{padding-top:14px}
+  #workspace .timeline{gap:10px}
+  .home .inside{grid-template-rows:minmax(142px,1fr) auto auto auto}
+  #workspace .balance strong:not(.long){font-size:78px}
+  #workspace .row{padding-block:10px}
+  .detail .inside{padding-top:60px}
+  .pageTitle{min-height:65px}
+  .pageTitle .scene{height:72px}
+  .cols{margin:6px 0 14px}
+  label{min-height:52px}
+  .waitReadout .digits{font-size:43px}
+  .waitActions{padding-bottom:19px}
+}
+@media(min-width:721px) and (max-width:910px){
+ #workspace:has(#layer:not([hidden])) .controls{right:12px;top:9px;--control:26px;gap:2px}
+ #workspace:has(#layer:not([hidden])) .native-controls{padding-left:6px;margin-left:4px}
+ #workspace:has(#layer:not([hidden])) #layer{padding-top:42px}
+}
+@media(max-width:720px){
+ #workspace{--inset:23px;--gutter:20px;--control:29px}
+ .home .inside{grid-template-rows:minmax(201px,1fr) auto auto auto;gap:22px}
+ .hero{grid-template-columns:1fr;grid-template-rows:1fr auto}
+ .home .hero .scene{height:calc(100% - 86px);top:32px}
+ #workspace .balance strong:not(.long){font-size:73px}
+ .balance{align-self:center}
+ #workspace .shelf{padding-top:15px}
+ .detail .inside{padding-top:68px}
+ .controls{gap:3px}
+ .native .native-controls{padding-left:5px;margin-left:3px}
+ #choices{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #choices button{font-size:11px}
+ #tray{padding:10px}
+ #floating:not(:empty){position:relative;top:auto;left:auto;width:fit-content;margin:10px auto}
+ #workspace:has(#floating:not(:empty)) main{height:calc(100% - 67px)}
+ .waitReadout .digits{font-size:clamp(32px,11vw,52px)}
+ .waitReadout{font-size:14px}
+ .waiting{width:min(100%,430px)}
+ .waitActions{gap:9px;padding-bottom:22px}
+ .waitActions button{padding:8px 14px;font-size:13px}
+ #workspace:has(#layer:not([hidden])) .controls{top:9px}
+ #workspace:has(#layer:not([hidden])) #layer{padding-top:49px}
+ #layer .dialog .dialogInside{padding:20px}
+}
+@media(prefers-reduced-motion:reduce){
+ *{animation-delay:0s!important}
+}

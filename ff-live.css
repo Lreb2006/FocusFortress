@@ -1,0 +1,90 @@
+.surface-gate :is(.controls,.resize,#workspace>.edge,#workspace>.ground,main),
+.surface-strip :is(.controls,.resize){display:none}
+.surface-gate #workspace:has(#layer:not([hidden])) #layer{padding:0;background:var(--surface)}
+.surface-gate #layer .waiting,.surface-gate #layer .dialog{
+  width:100%;min-height:100%;border:0;border-radius:0;
+  display:flex;flex-direction:column;justify-content:center
+}
+.surface-gate #layer.wait .waiting{justify-content:space-evenly;align-items:center;background:var(--surface);color:var(--ink)}
+.surface-gate .breathingArea{width:min(100vw,calc(100dvh - 68px))}
+.surface-gate .waitReadout .digits{font-size:clamp(34px,min(13vw,11vh),60px)}
+.surface-gate .waitReadout{font-size:clamp(13px,3.8vw,17px)}
+.surface-gate #focusHint{position:absolute;top:calc(100% + 3px);width:100%;left:0;font-size:12px}
+.surface-gate #layer .dialog .dialogInside{padding:clamp(17px,6vw,30px);gap:22px}
+.surface-gate .timeTitle h2{max-height:112px;overflow:auto}
+.surface-gate .presets .solid{padding:11px 14px}
+.surface-gate #workspace:after{display:none}
+.surface-strip #workspace>.edge,.surface-strip #workspace:before,.surface-strip #workspace:after{display:none}
+.surface-strip #workspace>.ground{opacity:.53;clip-path:none}
+.surface-strip #main{
+  --timer:var(--accent);
+  display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:4px;overflow:hidden;padding:0 18px 4px;
+}
+.surface-strip #main.warning{--timer:color-mix(in srgb,#ee713e 80%,var(--ink))}
+.surface-strip .passLine{justify-content:space-between;gap:16px}
+.surface-strip .passLine>b{max-width:none;flex:1;min-width:0;font-size:15px;font-weight:670;cursor:grab}
+.surface-strip .passLine .digits{font-size:23px;font-weight:740;color:var(--timer)}
+.surface-strip .passLine .small{
+  padding:8px 6px 8px 10px;margin-right:-6px;border:0;border-radius:6px;
+  background:none;color:var(--ink);font-size:13px;font-weight:580
+}
+.surface-strip .passLine .small:hover{color:var(--accent);background:var(--wash)}
+.timeTrack{width:100%;height:2px;position:relative;background:var(--rule);border-radius:2px}
+.timeTrack i{display:block;height:100%;background:var(--timer);transform-origin:left;transform:scaleX(var(--left));transition:transform .85s linear}
+.timeSpark{width:144px;height:18px;position:absolute;top:-8px;left:clamp(0px,calc(100% * var(--left)),100%);transform:translateX(-50%);transition:left .85s linear}
+@media(prefers-reduced-motion:reduce){.timeTrack i,.timeSpark{transition:none}}
+.surface-state .targets{max-height:53vh;overflow:auto;padding:0 8px}
+.surface-state .target b{max-width:58%}
+.surface-state .target span{flex-shrink:0;max-width:45%}
+.surface-state #toast{max-width:90%;width:max-content}
+.surface-state .row time{white-space:pre}
+.surface-state .passLine .digits b{max-width:none}
+
+#layer.catalog .dialog{width:min(705px,95%);max-height:100%;display:flex;flex-direction:column}
+#workspace:has(#layer.catalog:not([hidden])) .controls{top:9px;right:16px;--control:28px}
+#workspace:has(#layer.catalog:not([hidden])) #layer{padding:45px 12px 15px}
+#layer.catalog .dialogInside{height:min(552px,calc(100dvh - 64px));min-height:0;gap:14px;grid-template-rows:auto auto auto minmax(0,1fr) auto}
+#findChoice{width:100%}
+#sources .tabs{width:fit-content}
+.categories{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.categories button{padding:3px 7px;font-size:14px;color:var(--muted)}
+.categories:not(.searching) button.selected{color:var(--accent);font-weight:800}
+.categories:not(.searching) button.selected:before{content:'';display:inline-block;width:4px;height:12px;margin-right:6px;vertical-align:middle;background:currentColor}
+#suggestions{min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:25%;align-content:start;column-gap:22px;padding-right:7px;scrollbar-width:thin;scrollbar-color:var(--rule) transparent;scroll-snap-type:y proximity}
+.suggestion{display:flex;align-items:center;text-align:left;gap:8px;justify-content:space-between;min-width:0;border-bottom:1px solid var(--rule);padding:3px 7px;scroll-snap-align:start}
+@media(max-height:605px){#suggestions{grid-auto-rows:33.3333%}}
+@media(max-height:540px){#suggestions{grid-auto-rows:50%}}
+.suggestion span{min-width:0}
+.suggestion b,.suggestion small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.suggestion small{font-weight:450;font-size:13px;color:var(--muted);margin-top:3px}
+.suggestion i,.suggestion em{flex-shrink:0;color:var(--muted);font-size:12px;font-style:normal}
+.suggestion i{height:19px;width:19px;border:1px solid var(--muted);border-radius:50%;display:grid;place-items:center}
+.suggestion:focus-visible{outline-offset:-2px}
+.suggestion[aria-pressed=true],.suggestion:enabled:hover{color:var(--accent);background:var(--wash)}
+.suggestion[aria-pressed=true] i{border-color:var(--accent);background:var(--accent);animation:pop .33s var(--spring)}
+.suggestion[aria-pressed=true] i:before{content:"";width:8px;height:4px;border:solid var(--onAccent);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.suggestion em{max-width:45%;overflow-wrap:anywhere}
+.suggestion:disabled{color:var(--muted);cursor:default}
+.catalog .solid:disabled{opacity:.54;cursor:default}
+#editor .quiet{margin-top:12px}
+#entries small{white-space:pre-wrap}
+#layer.extensionGuide .dialog{width:min(100%,562px)}
+#layer.extensionGuide .dialogInside{gap:15px}
+#workspace:has(#layer.extensionGuide:not([hidden])) .controls{top:9px;right:16px;--control:28px}
+#workspace:has(#layer.extensionGuide:not([hidden])) #layer{padding:45px 12px 15px}
+.guideStep{border-top:1px solid var(--rule);padding-top:14px;display:grid;gap:9px}
+.guideStep .between{gap:18px}
+.guideStep p,.guideStep span,#guideStatus{font-size:14px;color:var(--muted)}
+.guideStep span{overflow-wrap:anywhere;user-select:text;cursor:text}
+#guideStatus.connected{color:var(--accent)}
+.extensionGuide .solid{padding:10px 25px}
+@media(max-height:570px){
+ #layer.extensionGuide .dialogInside{padding:18px 24px;gap:10px}
+ .guideStep{gap:5px;padding-top:9px}
+}
+#layer.catalog #suggestions:has([title*=":"]) {grid-template-columns:minmax(0,1fr)}
+@media(max-width:650px){
+ #suggestions{grid-template-columns:minmax(0,1fr)}
+ .categories{gap:4px}
+ .categories button{padding-inline:4px}
+}

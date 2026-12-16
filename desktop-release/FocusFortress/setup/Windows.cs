@@ -1,0 +1,209 @@
+using Microsoft.Win32;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+static class Platform
+{
+    public static bool KeyExists(string path)
+    {
+        using (var key = Registry.CurrentUser.OpenSubKey(path)) return key != null;
+    }
+
+    public static void CreateKey(string path)
+    {
+        if (KeyExists(path)) throw new IOException("已存在注册项：HKCU\\" + path);
+        using (Registry.CurrentUser.CreateSubKey(path)) { }
+    }
+
+    public static object Read(string path, string name)
+    {
+        using (var key = Registry.CurrentUser.OpenSubKey(path))
+            return key == null ? null : key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+    }
+
+    public static void Write(string path, string name, string value)
+    {
+        using (var key = Registry.CurrentUser.OpenSubKey(path, true))
+            key.SetValue(name, value, RegistryValueKind.String);
+    }
+
+    public static void DeleteMatching(string path, string name, string value)
+    {
+        if (!value.Equals(Read(path, name))) return;
+        using (var key = Registry.CurrentUser.OpenSubKey(path, true))
+            if (key != null) key.DeleteValue(name, false);
+    }
+
+    public static void DropEmptyKey(string path)
+    {
+        using (var key = Registry.CurrentUser.OpenSubKey(path))
+            if (key == null || key.SubKeyCount != 0 || key.ValueCount != 0) return;
+        Registry.CurrentUser.DeleteSubKey(path, false);
+    }
+
+    static string Shortcut(string path, string target)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+        dynamic link = null;
+        try {
+            link = shell.CreateShortcut(path);
+            if (target != null) {
+                link.TargetPath = target;
+                link.WorkingDirectory = Path.GetDirectoryName(target);
+                link.IconLocation = Path.Combine(Path.GetDirectoryName(target), "icon.ico") + ",0";
+                link.Save();
+            }
+            return link.TargetPath;
+        } finally {
+            if (link != null) Marshal.FinalReleaseComObject(link);
+            Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
+    public static void Link(string path, string target)
+    {
+        if (File.Exists(path)) throw new IOException("已有同名快捷方式：" + path);
+        Shortcut(path, target);
+    }
+
+    public static bool IsLinkTo(string path, string target)
+    {
+        try { return target.Equals(Shortcut(path, null), StringComparison.OrdinalIgnoreCase); }
+        catch (COMException) { return false; }
+    }
+
+    public static bool Running(string root)
+    {
+        bool running = false;
+        foreach (string name in new[] { "FocusFortress", "Bridge" })
+            foreach (var process in Process.GetProcessesByName(name))
+                using (process) {
+                    try {
+                        if (process.SessionId != Process.GetCurrentProcess().SessionId) continue;
+                        string own = Path.Combine(root, name + ".exe");
+                        if (own.Equals(process.MainModule.FileName, StringComparison.OrdinalIgnoreCase))
+                            running = true;
+                        else if (name == "FocusFortress")
+                            throw new IOException("另一个位置的 FocusFortress 仍在运行。请先退出该版本，再重试。");
+                    } catch (InvalidOperationException) { /* process already stopped */ }
+                }
+        return running;
+    }
+
+    static void RequestQuit(string data)
+    {
+        string file = Path.Combine(data, "run.json");
+        if (!File.Exists(file) || new FileInfo(file).Length > 65536) return;
+        var info = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+        object rawPort, rawToken;
+        if (info == null || !info.TryGetValue("port", out rawPort) || !(rawPort is int)
+            || !info.TryGetValue("admin", out rawToken) || !(rawToken is string)) return;
+        int port = (int)rawPort;
+        string token = (string)rawToken;
+        if (port < 1 || port > 65535 || String.IsNullOrWhiteSpace(token)
+            || token.Contains("\n") || token.Contains("\r")) return;
+        var request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api");
+        request.Proxy = null;
+        request.AllowAutoRedirect = false;
+        request.Timeout = request.ReadWriteTimeout = 1500;
+        request.Method = "POST";
+        request.ContentType = "application/json";
+        request.Headers[HttpRequestHeader.Authorization] = "Bearer " + token;
+        var body = Encoding.UTF8.GetBytes("{\"op\":\"quit\"}");
+        request.ContentLength = body.Length;
+        using (var stream = request.GetRequestStream()) stream.Write(body, 0, body.Length);
+        using (request.GetResponse()) { }
+    }
+
+    public static void Stop(string root, string data)
+    {
+        if (!Running(root)) return;
+        try { RequestQuit(data); }
+        catch (Exception) { /* A stale descriptor is harmless if the program already exited. */ }
+        for (int i = 0; i < 20; i++) {
+            if (!Running(root)) return;
+            Thread.Sleep(200);
+        }
+        throw new IOException("FocusFortress 或浏览器通信程序还在运行。请在托盘退出应用，并关闭关联扩展后重试。若托盘图标消失，请注销再登录后卸载。");
+    }
+
+    public static void Finish(string uninstaller)
+    {
+        // Windows locks the executing EXE. After exit, remove only that exact binary,
+        // verifying its hash again, then attempt non-recursive removal of its folder.
+        const string cleanup = @"
+            Wait-Process -Id ([int]$env:FF_CLEAN_PID) -ErrorAction SilentlyContinue
+            $exe = $env:FF_CLEAN_FILE
+            if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -eq $env:FF_CLEAN_SHA) {
+                Remove-Item -LiteralPath $exe -ErrorAction Stop
+                $dir = [IO.Path]::GetDirectoryName($exe)
+                if ([IO.Directory]::GetFileSystemEntries($dir).Length -eq 0) {
+                    [IO.Directory]::Delete($dir, $false)
+                }
+            }";
+        var info = new ProcessStartInfo {
+            FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+            Arguments = "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command \"" + cleanup + "\"",
+            WorkingDirectory = Environment.SystemDirectory,
+            UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden
+        };
+        info.EnvironmentVariables["FF_CLEAN_PID"] = Process.GetCurrentProcess().Id.ToString();
+        info.EnvironmentVariables["FF_CLEAN_FILE"] = uninstaller;
+        using (var sha = SHA256.Create())
+            info.EnvironmentVariables["FF_CLEAN_SHA"] =
+                BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(uninstaller))).Replace("-", "");
+        using (Process.Start(info)) { }
+    }
+}
+
+static class Setup
+{
+    [STAThread]
+    static int Main()
+    {
+        Application.EnableVisualStyles();
+        const string title = "FocusFortress";
+        bool first;
+        using (var mutex = new Mutex(true, @"Local\FocusFortress.Setup", out first)) {
+            try {
+                if (!first) throw new IOException("另一个安装或卸载窗口已打开。");
+                var job = new Deployment(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.Programs));
+#if UNINSTALL
+                if (!String.Equals(Application.ExecutablePath, job.Uninstaller, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("请在原安装目录运行卸载器：\n" + job.Uninstaller);
+                var answer = MessageBox.Show("卸载 FocusFortress 时保留设置和用时记录吗？\n\n"
+                    + "是：保留个人数据，以便下次安装时使用。\n否：删除应用数据。\n取消：不卸载。",
+                    title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                if (answer == DialogResult.Cancel) return 0;
+                job.Uninstall(answer == DialogResult.Yes);
+                MessageBox.Show("已卸载。若浏览器中还装有 FocusFortress，请在扩展管理页移除。\n"
+                    + "已修改的文件和其他个人文件会保留。", title);
+#else
+                var answer = MessageBox.Show("为当前用户安装 FocusFortress？\n\n" + job.Root
+                    + "\n\n将添加开始菜单快捷方式和浏览器本机通信配置。\n不会自动启动或更改开机设置。",
+                    title, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.OK) return 0;
+                if (Platform.Running(job.Root)) throw new IOException("请先退出正在运行的 FocusFortress，再安装。");
+                job.Install();
+                MessageBox.Show("安装完成。请从开始菜单打开 FocusFortress。\n\n"
+                    + "网页限制需要浏览器扩展。请打开「设置」，点击「添加扩展」按引导完成安装。", title);
+#endif
+                return 0;
+            } catch (Exception error) {
+                MessageBox.Show(error.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return 1;
+            }
+        }
+    }
+}

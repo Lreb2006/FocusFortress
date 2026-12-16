@@ -1,0 +1,56 @@
+# FocusFortress
+
+Windows 上的学习与娱乐时间管理工具。设置学习时段、常用学习网站和受控软件后，打开受限内容时先等待，再选择这次要用多久。网站和软件共用当天的娱乐额度。
+
+**[下载 Windows x64 安装包](https://github.com/Lreb2006/FocusFortress/releases/latest/download/FocusFortress-Setup.exe)**　[发行说明](https://github.com/Lreb2006/FocusFortress/releases/latest)　[使用与构建指南](desktop-release/FocusFortress/README.md)
+
+![日光钟主题的桌面面板](docs/dashboard.png)
+
+## 开始使用
+
+1. 在 Windows 11 x64 上运行 `FocusFortress-Setup.exe`。程序使用系统 WebView2 运行时，无需另装 Python 或 Node.js。已有旧版请先卸载，选择保留个人数据后再安装。
+2. 打开「名单」，先检查受控软件。默认名单包含 Steam、VS Code、Codex 等应用，学习时需要的工具可以移除。支持从桌面快捷方式或运行中的窗口选择软件。
+3. 需要限制网页时，在「设置」点击「添加扩展」。按引导打开 `edge://extensions/` 或 `chrome://extensions/`，开启开发人员模式，加载程序提供的扩展目录。每个浏览器配置需要分别添加一次。
+4. 在「作息」修改学习时段，或手动开启学习。关闭主窗口后程序仍在托盘运行，可从托盘暂停或退出。
+
+## 什么时候会拦截
+
+| 默认规则 | 学习时段 | 休息时段 |
+| --- | --- | --- |
+| 普通网页 | 学习名单直接访问，其他网站需要申请 | 仅限制娱乐名单，可开启全天白名单 |
+| 桌面软件 | 切到受控窗口时收起并询问 | 使用同一份受控名单 |
+| 等待 | 5 分钟，切走重新计时 | 15 秒，可切换窗口 |
+| 单次上限 | 10 分钟 | 20 分钟 |
+
+每天默认有 60 分钟娱乐额度，凌晨 04:00 重置。等待和取消不扣时间。确认后开始倒计时，切换窗口仍会计时，提前结束只结算已用时间。
+
+## 等待窗口与主题
+
+主面板、等待窗口和倒计时浮条跟随同一主题。下图分别为日光钟与街头球场。[查看全部 13 套主题的用量条](docs/themes.png)
+
+<p>
+  <img src="docs/sundial.png" width="43%" alt="日光钟等待窗口">
+  <img src="docs/court.png" width="43%" alt="街头球场等待窗口">
+</p>
+
+## 数据与使用范围
+
+配置和使用记录保存在本机 `%LOCALAPPDATA%\FocusFortress\focus.db`。扩展通过 Native Messaging 与本机程序通信。反馈问题时请勿上传包含临时连接凭据的 `run.json`。
+
+网页限制在已启用扩展的普通网页上生效，等待时遮住页面并暂停原生音视频，网页资源仍可能加载。桌面端管理当前用户的前台窗口，不阻止进程启动。退出桌面程序后解除限制。
+
+## 从源码构建
+
+在 Windows 11 x64 上准备 Python 3.12、Node.js、Visual Studio 2022 Community 的桌面 C++ 工具、Windows SDK 和 .NET Framework 编译器。在仓库根目录打开 PowerShell：
+
+```powershell
+cd desktop-release\FocusFortress
+py -3.12 -m venv ..\buildenv
+..\buildenv\Scripts\python.exe -m pip install -r requirements.txt
+..\buildenv\Scripts\python.exe -B build.py
+..\buildenv\Scripts\python.exe -B -m unittest discover -s tests
+```
+
+安装包生成在 `desktop-release\FocusFortress-Setup.exe`。更多验证步骤见[开发与复验](desktop-release/FocusFortress/README.md#开发与复验)。
+
+仓库内附 [WebView2 SDK 许可](window-preview/LICENSE.txt)、[DM Sans 许可](vendor/fonts/dm-sans/LICENSE)和 [Bodoni Moda 许可](vendor/fonts/bodoni-moda/LICENSE)。

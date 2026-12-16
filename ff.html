@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>FocusFortress 主题预览</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/png;base64,@ICON@">
+<style>/*STYLE*/</style>
+</head>
+<body>
+<div id="workspace" class="panel">
+  <canvas class="ground" aria-hidden="true"></canvas>
+  <canvas class="edge" aria-hidden="true"></canvas>
+  <main id="main"></main>
+  <div id="floating"></div>
+  <div id="layer" hidden></div>
+  <div class="controls">
+    <button id="menuButton" aria-label="导航" title="导航" data-action="menu" aria-expanded="false"><i></i></button>
+    <button id="themesButton" aria-label="切换主题" title="切换主题" data-action="tray" aria-expanded="false"><i></i></button>
+    <div class="native-controls">
+      <button data-window="minimize" title="最小化" aria-label="最小化"></button>
+      <button data-window="maximize" title="最大化或还原" aria-label="最大化或还原"></button>
+      <button data-window="close" title="关闭" aria-label="关闭"></button>
+    </div>
+  </div>
+  <nav id="pages" class="popover" aria-label="程序页面" hidden></nav>
+  <div id="tray" class="popover" hidden>
+    <div id="choices" aria-label="切换主题"></div>
+  </div>
+  <div id="toast" role="status"></div>
+</div>
+<script>/*CODE*/</script>
+</body>
+</html>
