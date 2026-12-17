@@ -6,8 +6,10 @@ from datetime import datetime
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
 
 from engine import Engine
+from main import watch_tomato
 from rules import AppTarget, MODE_FIELDS, classify, clean_config, defaults, hostname, load_config
 
 
@@ -178,6 +180,36 @@ class EngineCases(unittest.TestCase):
         self.assertTrue(self.engine.snapshot()["viaTomato"])
         self.engine.set_tomato("unknown")
         self.assertFalse(self.engine.snapshot()["study"])
+
+    def test_pausing_restrictions_keeps_tomato_status_live(self):
+        self.configure(slots=[], tomatoEnabled=True, restApps="off", restWeb="off")
+        self.engine.set_paused(True)
+
+        def poll_once():
+            stop = Mock()
+            stop.is_set.return_value = False
+            stop.wait.side_effect = lambda _: setattr(stop.is_set, "return_value", True)
+            watch_tomato(self.engine, stop)
+
+        with patch("main.TomatoWatcher") as watcher:
+            for expected in ("running", "idle", "running"):
+                watcher.return_value.poll.return_value = expected
+                poll_once()
+                state = self.engine.snapshot()
+                self.assertEqual(state["tomato"], expected)
+                self.assertEqual(state["viaTomato"], expected == "running")
+                self.assertTrue(state["paused"])
+                self.assertEqual(self.web()["state"], "allow")
+                self.assertEqual(self.app()["state"], "allow")
+                self.assertEqual(self.engine.snapshot()["spent"], 0)
+            self.engine.set_paused(False)
+            self.assertEqual(self.web()["state"], "wait")
+            self.assertEqual(self.app()["state"], "wait")
+            self.configure(tomatoEnabled=False)
+            poll_once()
+            self.assertEqual(watcher.return_value.poll.call_count, 3)
+            self.engine.set_tomato("running")
+            self.assertEqual(self.engine.snapshot()["tomato"], "unknown")
 
     def test_daily_exhaustion_settings_and_previous_day(self):
         self.configure(daily=1)

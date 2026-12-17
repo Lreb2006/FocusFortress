@@ -170,6 +170,9 @@ class Engine:
 
     @synchronized
     def set_tomato(self, value):
+        # The user may have disabled the integration while a poll was in flight.
+        if not self.config["tomatoEnabled"]:
+            return
         self.tomato = value
         self._tick()
 

@@ -20,7 +20,8 @@ from tomato import TomatoWatcher
 def watch_tomato(engine, stop):
     watcher = TomatoWatcher()
     while not stop.is_set():
-        if engine.config["tomatoEnabled"] and not engine.paused:
+        # Pause suspends enforcement, not the live status shown in Settings.
+        if engine.config["tomatoEnabled"]:
             try:
                 state = watcher.poll()
             except Exception:
