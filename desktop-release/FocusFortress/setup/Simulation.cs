@@ -45,6 +45,14 @@ static class Simulation
     }
     public static void Main(string[] args)
     {
+        try { Run(args); }
+        catch (Exception e) {
+            Console.Error.WriteLine(e.GetType().Name + ": " + e.Message);
+            Environment.ExitCode = 1;
+        }
+    }
+    static void Run(string[] args)
+    {
         if (Directory.Exists(args[0])) throw new IOException("Test path already exists");
         var menu = Directory.CreateDirectory(Path.Combine(args[0], "Menu"));
         var desktop = Directory.CreateDirectory(Path.Combine(args[0], "Redirected Desktop"));
@@ -65,6 +73,27 @@ static class Simulation
         File.WriteAllText(db, "example");
         Platform.CreateKey(Deployment.Run);
         Platform.Write(Deployment.Run, Deployment.Product, job.Startup);
+        MustReject(job.Upgrade);
+        var original = File.ReadAllBytes(job.App);
+        string obsolete = Directory.CreateDirectory(Path.Combine(job.Root, "obsolete")).FullName;
+        File.WriteAllText(Path.Combine(obsolete, "old.dll"), "old");
+        string modified = Path.Combine(job.Root, "modified.dll");
+        File.WriteAllText(modified, "changed");
+        File.WriteAllText(job.App, "previous version");
+        Platform.Write(Deployment.UninstallKey, "DisplayVersion", "2.3.1");
+        using (File.Open(job.Uninstaller, FileMode.Open, FileAccess.Read, FileShare.Read))
+            MustReject(job.Upgrade);
+        Assert(File.ReadAllText(job.App) == "previous version" &&
+               "2.3.1".Equals(Platform.Read(Deployment.UninstallKey, "DisplayVersion")), "rollback interrupted upgrade");
+        job.Upgrade();
+        Assert(!Directory.Exists(obsolete) && File.ReadAllText(modified) == "changed" &&
+               !Directory.EnumerateFiles(job.Root, "*.old", SearchOption.AllDirectories).Any(),
+               "clean obsolete components and backups while preserving modified files");
+        File.Delete(modified);
+        Assert(File.ReadAllBytes(job.App).SequenceEqual(original) && File.ReadAllText(db) == "example"
+            && Platform.IsLinkTo(job.DesktopLink, job.App) && Platform.IsLinkTo(job.Link, job.App)
+            && Release.Version.Equals(Platform.Read(Deployment.UninstallKey, "DisplayVersion"))
+            && job.Startup.Equals(Platform.Read(Deployment.Run, Deployment.Product)), "upgrade in place and preserve preferences");
         using (File.Open(job.App, FileMode.Open, FileAccess.Read, FileShare.None))
             MustReject(() => job.Uninstall(false));
         Assert(File.Exists(job.Uninstaller) && File.Exists(db), "locked file leaves recovery tool intact");

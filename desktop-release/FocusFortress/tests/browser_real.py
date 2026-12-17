@@ -95,7 +95,8 @@ def exercise(channel, real_site):
         cfg.update(slots=[], restWait=1, studyApps="off", skin="fish")
         if "--fullwait" not in sys.argv:
             cfg["studyWait"] = 3
-        cfg["lists"][1].append({"name": "fun.test", "sub": True})
+        cfg["lists"][0] = [{"name": "ankiweb.net", "sub": True}]
+        cfg["lists"][1] = [{"name": name, "sub": True} for name in ("fun.test", "bilibili.com")]
         engine.configure(engine.revision, cfg)
         engine.shutdown()
         gui = subprocess.Popen(

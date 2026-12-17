@@ -68,6 +68,11 @@
 .catalog .solid:disabled{opacity:.54;cursor:default}
 #editor .quiet{margin-top:12px}
 #entries small{white-space:pre-wrap}
+#updateNotes{white-space:pre-line;line-height:1.9;overflow-wrap:anywhere;max-height:32vh;overflow:auto}
+#updateNotes:empty{display:none}
+#updateStatus{font-size:14px;color:var(--muted)}
+#updateProgress{accent-color:var(--accent);width:100%;height:6px}
+#layer.update .solid:disabled{opacity:.55;cursor:default}
 #layer.extensionGuide .dialog{width:min(100%,562px)}
 #layer.extensionGuide .dialogInside{gap:15px}
 #workspace:has(#layer.extensionGuide:not([hidden])) .controls{top:9px;right:16px;--control:28px}

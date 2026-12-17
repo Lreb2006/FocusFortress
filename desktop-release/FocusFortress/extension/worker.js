@@ -220,12 +220,14 @@ async function inspectForeground() {
   if (token !== selection) return;
   if (!tab || !hostname(tab.url)) return select(null);
   select(tab.id);
-  if (tab.status === "loading") return;
   const page = pages.get(tab.id);
+  // A document_start port can already be live while images and media are loading.
+  // Recheck it on activation even if the browser skipped the document focus event.
   if (page?.port && page.host === hostname(tab.url)) {
     display(page, {state: "check"});
     return;
   }
+  if (tab.status === "loading") return;
   // Top frame only. Internal browser pages, PDF viewers and restricted store
   // pages may refuse injection. Do not gate a page without a working UI.
   await chrome.scripting.executeScript({

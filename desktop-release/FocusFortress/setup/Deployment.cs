@@ -48,7 +48,7 @@ sealed class Deployment
         entries = new Dictionary<string, Dictionary<string, string>> {
             { UninstallKey, new Dictionary<string, string> {
                 { "UninstallString", Quote(Uninstaller) }, { "DisplayName", Product },
-                { "DisplayVersion", "2.3.1" }, { "InstallLocation", Root },
+                { "DisplayVersion", Release.Version }, { "InstallLocation", Root },
                 { "DisplayIcon", Quote(App) + ",0" }
             } }
         };
@@ -174,6 +174,107 @@ sealed class Deployment
             ClearEmptyFolders();
             throw;
         }
+    }
+
+    public bool Installed()
+    {
+        return Root.Equals(Platform.Read(UninstallKey, "InstallLocation") as string, StringComparison.OrdinalIgnoreCase)
+            && File.Exists(App) && File.Exists(Uninstaller) && File.Exists(Host);
+    }
+
+    Dictionary<string, string> previousFiles;
+
+    Dictionary<string, string> PreviousFiles()
+    {
+        if (previousFiles != null) return previousFiles;
+        // Read the prior installer's embedded checksums without running its code.
+        RejectLink(Uninstaller);
+        var previous = Assembly.ReflectionOnlyLoad(File.ReadAllBytes(Uninstaller));
+        using (var stream = previous.GetManifestResourceStream("files.json")) {
+            if (stream == null) throw new InvalidDataException("无法读取旧版本文件清单。");
+            using (var reader = new StreamReader(stream))
+                previousFiles = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(reader.ReadToEnd());
+            return previousFiles;
+        }
+    }
+
+    public void Upgrade()
+    {
+        RejectLink(Path.GetDirectoryName(Root));
+        RejectLink(Root);
+        RejectLink(Host);
+        Version old;
+        if (!Installed() || !Version.TryParse(Platform.Read(UninstallKey, "DisplayVersion") as string, out old)
+            || old >= new Version(Release.Version))
+            throw new IOException("未找到可升级的旧版 FocusFortress。");
+
+        // Stage only changed payload files next to their destinations. Data, host
+        // registration, extensions' local metadata and shortcuts stay in place.
+        string suffix = "." + Guid.NewGuid().ToString("N");
+        var staged = new List<string>();
+        var changed = new List<string>();
+        var pending = new List<string>();
+        var obsolete = new List<string>();
+        var current = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in PreviousFiles()) {
+            if (current.Contains(item.Key)) continue;
+            string path = Destination(item.Key);
+            if (File.Exists(path) && Hash(path) == item.Value) obsolete.Add(path);
+        }
+        bool committed = false;
+        try {
+            using (var zip = new ZipArchive(Resource("payload.zip"), ZipArchiveMode.Read)) {
+                foreach (var name in files.Keys.Concat(new[] { "Uninstall.exe" })) {
+                    string path = Destination(name);
+                    if (name != "Uninstall.exe" && File.Exists(path) && Hash(path) == files[name]) continue;
+                    string next = path + suffix + ".new";
+                    using (var input = zip.GetEntry(name).Open()) WriteNew(next, input, staged);
+                    if (name != "Uninstall.exe" && Hash(next) != files[name])
+                        throw new InvalidDataException("文件校验失败：" + name);
+                    pending.Add(path);
+                }
+            }
+            foreach (var path in pending) {
+                string next = path + suffix + ".new";
+                if (File.Exists(path)) File.Replace(next, path, path + suffix + ".old");
+                else File.Move(next, path);
+                changed.Add(path);
+            }
+            foreach (string path in obsolete) {
+                File.Move(path, path + suffix + ".old");
+                changed.Add(path);
+            }
+            Platform.Write(UninstallKey, "DisplayVersion", Release.Version);
+            committed = true;
+        } catch {
+            changed.Reverse();
+            foreach (var path in changed) {
+                string backup = path + suffix + ".old";
+                if (File.Exists(backup) && !File.Exists(path)) File.Move(backup, path);
+                else if (File.Exists(backup)) File.Replace(backup, path, null);
+                else File.Delete(path);
+            }
+            throw;
+        } finally {
+            foreach (var path in staged) DeleteTemporary(path);
+            if (committed) {
+                foreach (var path in changed) DeleteTemporary(path + suffix + ".old");
+                foreach (var dir in folders.OrderByDescending(p => p.Length)) {
+                    try {
+                        if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                            Directory.Delete(dir, false);
+                    } catch (IOException) { }
+                      catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+    }
+
+    static void DeleteTemporary(string path)
+    {
+        try { File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     void RemoveValues(string key)

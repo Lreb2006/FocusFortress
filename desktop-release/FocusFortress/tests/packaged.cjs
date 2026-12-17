@@ -82,6 +82,7 @@ test("Isolated app, packaged GUI resources, no web dashboard and binary bridge",
     }
   });
   const initial = await boot();
+  assert.deepEqual(initial.config.lists,[[],[],[],[]],"Release must never seed test rules");
   assert.equal(initial.remaining,3600);
   assert.equal(initial.config.restWeb,"off");
   assert.equal(initial.config.restApps,"off");
@@ -108,7 +109,11 @@ test("Isolated app, packaged GUI resources, no web dashboard and binary bridge",
   assert.equal(panel.status,404);
   const state=await call("state");
   assert.equal((await send("poll")).state,"allow");
-  await call("configure",{revision:state.revision,config:{...state.config,restWeb:"blacklist",restWait:1,daily:72}});
+  await call("manual",{value:true});
+  assert.equal((await send("poll")).state,"allow");
+  await call("manual",{value:false});
+  const lists=[[],[{name:"bilibili.com",sub:true}],[],[]];
+  await call("configure",{revision:state.revision,config:{...state.config,lists,restWeb:"blacklist",restWait:1,daily:72}});
   const wait=await send("poll");
   assert.equal(wait.state,"wait");
   await delay(1150);
@@ -131,6 +136,7 @@ test("Isolated app, packaged GUI resources, no web dashboard and binary bridge",
   const reloaded=await boot();
   assert.equal(reloaded.spent,before.spent);
   assert.equal(reloaded.config.daily,72);
+  assert.deepEqual(reloaded.config.lists,lists);
   assert.equal(reloaded.pass,null);
   await call("quit");
   await waitFor(()=>gui.exitCode===0);

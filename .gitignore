@@ -24,6 +24,7 @@ _metadata/
 /desktop-release/isolated-*/
 /desktop-release/ff-*/
 /desktop-release/*.zip
+/desktop-release/update.json
 instance.lock
 /desktop-release/*.png
 /desktop-release/FocusFortress/testdata/

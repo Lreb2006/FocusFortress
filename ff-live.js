@@ -57,7 +57,60 @@ function save(config,done,autostart,revision=state.revision){
 }
 function settingsFooter(){
   return '<div class="shelf between">'+button('切换主题','tray','small')+
-    button('添加扩展','extension','small')+button('退出程序','quit','small')+'</div></form>';
+    button('添加扩展','extension','small')+(state.update?button(state.update.version?'查看更新':'检查更新','updates','small'):'')+
+    button('退出程序','quit','small')+'</div></form>';
+}
+let seenUpdate='';
+function openUpdate(){
+  const info=state.update;
+  seenUpdate=info.version||'';
+  show(`<section role="dialog" aria-labelledby="updateTitle" class="dialog">
+    <canvas class="ground"></canvas><div class="dialogInside">
+      <div class="between"><h2 id="updateTitle"></h2><span class="minor" id="updateCurrent"></span></div>
+      <div id="updateNotes"></div>
+      <div id="updateStatus" role="status"></div>
+      <progress id="updateProgress" aria-label="下载进度" max="100"></progress>
+      <div class="between">${button('稍后','later','quiet')}${button('下载更新','updateAction','solid')}</div>
+    </div></section>`,'update');
+  syncUpdate();
+}
+function syncUpdate(){
+  const info=state.update;
+  if(!info)return;
+  const {phase,version,changes,size,percent}=info;
+  const entry=$('[data-action=updates]');
+  if(entry)entry.textContent=version?'查看更新':'检查更新';
+  if(!modal && !saving && !state.updateBusy && !state.pass && state.page==='今日' &&
+      phase==='available' && !info.dismissed && seenUpdate!==version){
+    openUpdate();
+    return;
+  }
+  if(modal!=='update')return;
+  if(version)seenUpdate=version;
+  const blocked=phase==='ready' && state.updateBusy;
+  const messages={
+    checking:'正在检查更新',current:'已是最新版本',error:'无法连接 GitHub，请稍后重试',
+    downloading:'正在下载 '+percent+'%',failed:'下载或校验失败，请重试',
+    ready:blocked?'请先结束当前等待或娱乐':'下载完成，已通过校验',installing:'正在重启',
+    available:size?(size/1048576).toFixed(1)+' MB':''
+  };
+  $('#updateTitle').textContent=version?'发现新版本 '+version:'检查更新';
+  $('#updateCurrent').textContent='当前版本 '+info.current;
+  $('#updateNotes').textContent=(changes||[]).join('\n');
+  $('#updateStatus').textContent=messages[phase]||'';
+  const progress=$('#updateProgress');
+  progress.hidden=phase!=='downloading';
+  progress.value=percent||0;
+  const action=$('[data-action=updateAction]');
+  const label={available:'下载更新',ready:'安装并重启',failed:'重新下载',error:'重试'}[phase];
+  action.hidden=!label;
+  action.disabled=blocked;
+  action.textContent=label||'';
+  $('[data-action=later]').textContent=version?'稍后':'关闭';
+}
+function dismissUpdate(){
+  command('dismissUpdate');
+  closeLayer();
 }
 const browserNames={edge:'Edge',chrome:'Chrome'};
 let guideBrowser='edge';
@@ -163,6 +216,7 @@ function dashboard(data){
   if($('.status span'))$('.status span').textContent=mode()+' '+clock();
   updateColors();
   if(reduced.matches&&state.pass&&state.page==='今日'&&!modal)redraw();
+  syncUpdate();
 }
 function gateCommand(action,seconds){
   if(gate)bridge.postMessage({op:'gate',action,ticket:gate.ticket,seconds});
@@ -273,7 +327,9 @@ document.addEventListener('click',e=>{
   const btn=e.target.closest('button');
   if(!btn){
     if(e.target===layer&&role==='state'&&modal&&!saving){
-      if(modal==='extensionGuide')closeGuide();else closeLayer();
+      if(modal==='extensionGuide')closeGuide();
+      else if(modal==='update')dismissUpdate();
+      else closeLayer();
     }
     return;
   }
@@ -298,6 +354,17 @@ document.addEventListener('click',e=>{
   }
   if(role!=='state'||saving)return;
   switch(name){
+    case 'updates':
+      if(['current','error','idle'].includes(state.update.phase)){
+        command('checkUpdate',openUpdate);
+      }else openUpdate();
+      return;
+    case 'later':dismissUpdate();return;
+    case 'updateAction':{
+      const op={available:'downloadUpdate',failed:'downloadUpdate',ready:'installUpdate',error:'checkUpdate'}[state.update.phase];
+      if(op){btn.disabled=true;command(op);}
+      return;
+    }
     case 'tray':case 'menu':togglePopover(name);return;
     case 'nav':state.page=i;render();syncSettings();return;
     case 'pause':command('pause',{value:!state.paused});return;
@@ -343,6 +410,7 @@ document.addEventListener('keydown',e=>{
     else if(role==='state'&&!saving){
       if(!$('#tray').hidden||!$('#pages').hidden)closePopovers();
       else if(modal==='extensionGuide')closeGuide();
+      else if(modal==='update')dismissUpdate();
       else if(modal)closeLayer();
       else if(state.page!=='今日'){state.page='今日';render();}
     }

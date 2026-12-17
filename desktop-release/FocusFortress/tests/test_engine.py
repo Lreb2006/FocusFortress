@@ -11,6 +11,11 @@ from engine import Engine
 from rules import AppTarget, MODE_FIELDS, classify, clean_config, defaults, hostname, load_config
 
 
+def sample_lists():
+    return [[{"name": "ankiweb.net", "sub": True}], [{"name": "bilibili.com", "sub": True}],
+            [{"name": "Codex"}], []]
+
+
 class EngineCases(unittest.TestCase):
     def setUp(self):
         self.now = int(datetime(2026, 12, 15, 13, 0).timestamp() * 1000)
@@ -20,7 +25,7 @@ class EngineCases(unittest.TestCase):
         self.engine = self.open()
         self.addCleanup(lambda: self.engine.shutdown())
         # Exercise existing grant and billing cases with restrictions enabled at rest.
-        self.configure(restWeb="blacklist", restApps="blacklist", studyWeb="whitelist")
+        self.configure(restWeb="blacklist", restApps="blacklist", studyWeb="whitelist", lists=sample_lists())
 
     def open(self):
         return Engine(self.path, lambda: self.now, lambda: self.now)
@@ -139,7 +144,7 @@ class EngineCases(unittest.TestCase):
         lists[1] = []
         self.configure(lists=lists)
         self.assertEqual(self.web(ticket=ticket)["state"], "allow")
-        self.configure(lists=defaults()["lists"])
+        self.configure(lists=sample_lists())
         ticket = self.approve(self.web, 60)
         self.step(2)
         self.engine.disconnect("web:first:")
@@ -201,7 +206,7 @@ class EngineCases(unittest.TestCase):
     def test_lists_revisions_and_local_exclusions(self):
         for name in ["localhost", "127.0.0.1", "[::1]", "[::ffff:127.0.0.1]"]:
             self.assertIsNone(classify(defaults(), True, hostname(name), True))
-        cfg = defaults()
+        cfg = dict(defaults(), lists=sample_lists())
         cfg["lists"][0].append({"name": "x.ankiweb.net", "sub": False})
         with self.assertRaises(ValueError):
             clean_config(cfg)
@@ -211,6 +216,10 @@ class EngineCases(unittest.TestCase):
 
     def test_default_and_legacy_modes(self):
         cfg = defaults()
+        self.assertEqual(cfg["lists"], [[], [], [], []])
+        for web, target in [(True, "www.bilibili.com"), (False, "Codex")]:
+            self.assertIsNone(classify(cfg, web, target, True))
+        cfg["lists"] = sample_lists()
         self.assertEqual([cfg[k] for k in MODE_FIELDS], ["blacklist", "blacklist", "off", "off"])
         legacy = {k: v for k, v in cfg.items() if k not in MODE_FIELDS}
         legacy.update(lists=cfg["lists"][:3], skin="sun", daily=99, webEnabled=True, appsEnabled=True)
@@ -227,7 +236,7 @@ class EngineCases(unittest.TestCase):
             clean_config(dict(cfg, studyApps="unknown"))
 
     def test_only_selected_list_applies(self):
-        cfg = defaults()
+        cfg = dict(defaults(), lists=sample_lists())
         cfg["lists"][0].append({"name":"live.bilibili.com","sub":False})
         cfg["lists"][3].append({"name":"Codex"})
         app = AppTarget("Codex", frozenset(["codex", "codex.exe"]))

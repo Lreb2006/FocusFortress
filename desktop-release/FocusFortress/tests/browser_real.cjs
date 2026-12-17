@@ -123,6 +123,9 @@ async function run(){
     assert.equal((await call()).spent,0);
     assert.ok(!fun.isClosed());
     report("Tab switch reset and Escape cancelled without charging");
+    // The extension intentionally never closes a tab mid-navigation. Wait for the
+    // real site to finish loading before testing an early end on its granted tab.
+    if(mode==="live")await fun.waitForLoadState("load",{timeout:60000});
     if(full){
       const current=await call();
       await call("configure",{revision:current.revision,config:{...current.config,studyWait:3}});

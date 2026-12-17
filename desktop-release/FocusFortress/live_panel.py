@@ -9,7 +9,8 @@ import subprocess
 import threading
 import time
 
-from server import INSTALL_DIR, set_startup, startup_command, startup_value
+from server import FROZEN, INSTALL_DIR, set_startup, startup_command, startup_value
+from updater import Updater
 from shortcuts import desktop_apps
 from windows_apps import activate_running
 from rules import mode_for, classify
@@ -138,6 +139,8 @@ class LiveDashboard:
         self.previous = None
         self.scan_results = queue.SimpleQueue()
         self.scanning = False
+        self.updater = Updater(server.folder) if FROZEN and not server.headless and (INSTALL_DIR / "host.json").is_file() else None
+        self.dismissed_version = None
 
     def show(self):
         if self.panel and self.panel.alive:
@@ -203,6 +206,10 @@ class LiveDashboard:
                     ]
         else:
             del data["config"]
+        if self.updater:
+            self.updater.check_if_due()
+            update = self.updater.status
+            data["update"] = {**update, "dismissed": self.dismissed_version == update.get("version")}
         self.panel.send({"event": "state", "data": data, **(response or {})})
 
     def _refresh(self):
@@ -297,11 +304,20 @@ class LiveDashboard:
                     target=self._scan, args=(self.panel, response["id"]), daemon=True
                 ).start()
                 return
-            if op == "apps":
+            if op in ("checkUpdate", "downloadUpdate", "installUpdate", "dismissUpdate"):
+                if not self.updater:
+                    raise ValueError("仅安装版支持更新")
+                if op == "dismissUpdate":
+                    self.dismissed_version = self.updater.status.get("version")
+                elif op == "installUpdate":
+                    self.updater.install(self.server.engine, self.server.exit_event)
+                else:
+                    self.updater.start(op)
+            elif op == "apps":
                 items = self.server.admin_call({"op": "apps"})["items"]
                 self.panel.send({"event": "apps", "items": items, **response})
                 return
-            if op == "copyExtension":
+            elif op == "copyExtension":
                 values = {
                     "edge": "edge://extensions/",
                     "chrome": "chrome://extensions/",

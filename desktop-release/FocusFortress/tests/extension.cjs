@@ -142,6 +142,16 @@ test("Only foreground requests include hostname; subframes excluded; switching r
   assert.deepEqual(env.removed, [42]);
 });
 
+test("A tab still loading media rechecks its existing gate when reactivated", async () => {
+  const env = simulation();
+  const gate = await env.activate();
+  await env.reply("wait");
+  await gate.onMessage.emit({action:"focus",visible:false,hidden:true});
+  env.tab.status = "loading";
+  await env.tabs.onActivated.emit();
+  assert.equal(gate.messages.at(-1).state, "check");
+});
+
 test("Only the granted entertainment tab can be closed; never close a new navigation", async () => {
   for (const scenario of ["bad ticket", "study page", "reclassified", "navigating", "pending", "not granted"]) {
     const env = simulation();

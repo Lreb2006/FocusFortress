@@ -15,7 +15,7 @@ async function run(){
     await page.addInitScript(()=>{
       window.chrome.webview={
         addEventListener(_,listener){ window.pushSnapshot=data=>listener({data:{event:'state',data}}); },
-        postMessage(){}
+        postMessage(message){ window.lastOp=message.op; }
       };
     });
     await page.goto(pathToFileURL(path.join(root,'ff-live.html')).href+'?native=1');
@@ -45,6 +45,37 @@ async function run(){
     await sample('sun');
     await page.locator('[data-action=apply]').waitFor();
     await page.evaluate(()=>document.fonts.ready);
+    const update = (phase, busy=false)=>page.evaluate(({phase,busy})=>{
+      pushSnapshot({revision:state.revision,updateBusy:busy,update:{
+        current:'2.3.1',version:'2.4.0',size:22558208,phase,percent:37,
+        changes:['首次使用时，网站和软件的四份名单均为空。','支持在程序内下载并安装新版本。']
+      }});
+    },{phase,busy});
+    await update('available',true);
+    assert.ok(await page.locator('#layer.update').isHidden());
+    await update('available');
+    await page.getByText('发现新版本 2.4.0').waitFor();
+    await screenshot('update');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(()=>lastOp),'dismissUpdate');
+    await update('available');
+    assert.ok(await page.locator('#layer.update').isHidden());
+    await nav('设置');
+    await page.getByText('查看更新',{exact:true}).click();
+    await page.getByText('下载更新',{exact:true}).click();
+    assert.equal(await page.evaluate(()=>lastOp),'downloadUpdate');
+    await update('downloading');
+    assert.equal(await page.locator('#updateProgress').evaluate(el=>el.value),37);
+    await update('ready',true);
+    const install=page.getByText('安装并重启',{exact:true});
+    assert.ok(await install.isDisabled());
+    await update('ready');
+    await install.click();
+    assert.equal(await page.evaluate(()=>lastOp),'installUpdate');
+    await page.keyboard.press('Escape');
+    await page.locator('#homeMark').click();
+    await page.evaluate(()=>{state.update=null;});
+    await sample('sun');
     await screenshot('dashboard');
     for(const label of ['作息','名单','记录','设置']){
       await nav(label);

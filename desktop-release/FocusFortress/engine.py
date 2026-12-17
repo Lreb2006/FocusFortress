@@ -261,6 +261,7 @@ class Engine:
             else None,
             "paused": self.paused,
             "manual": self.manual,
+            "updateBusy": bool(g) or any(mono - wait.last < 4000 for wait in self.waiting.values()),
             "study": study,
             "tomato": self.tomato,
             "viaTomato": tomato,

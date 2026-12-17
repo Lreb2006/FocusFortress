@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Drawing;
+using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -85,7 +86,7 @@ static class Platform
     public static bool Running(string root)
     {
         bool running = false;
-        foreach (string name in new[] { "FocusFortress", "Bridge" })
+        foreach (string name in new[] { "FocusFortress", "Bridge", "Panel" })
             foreach (var process in Process.GetProcessesByName(name))
                 using (process) {
                     try {
@@ -130,7 +131,7 @@ static class Platform
         if (!Running(root)) return;
         try { RequestQuit(data); }
         catch (Exception) { /* A stale descriptor is harmless if the program already exited. */ }
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 50; i++) {
             if (!Running(root)) return;
             Thread.Sleep(200);
         }
@@ -211,7 +212,7 @@ static class Setup
 #endif
 
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
         Application.EnableVisualStyles();
         const string title = "FocusFortress";
@@ -234,6 +235,31 @@ static class Setup
                 MessageBox.Show("已卸载。若浏览器中还装有 FocusFortress，请在扩展管理页移除。\n"
                     + "已修改的文件和其他个人文件会保留。", title);
 #else
+                bool requested = args.Contains("--update");
+                if (requested || job.Installed()) {
+                    if (!job.Installed()) throw new IOException("找不到原安装目录，请重新安装。");
+                    Version previous;
+                    if (!Version.TryParse(Platform.Read(Deployment.UninstallKey, "DisplayVersion") as string, out previous)
+                        || previous >= new Version(Release.Version))
+                        throw new IOException("已安装相同或更新的版本。");
+                    if (!requested && MessageBox.Show("更新到 FocusFortress " + Release.Version
+                        + "？\n将退出当前程序并保留名单、设置和记录。", title,
+                        MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return 0;
+                    Platform.Stop(job.Root, job.Data);
+                    string flags = args.Contains("--start-paused") ? " --start-paused" : "";
+                    if (args.Contains("--start-manual")) flags += " --start-manual";
+                    string cached = Path.Combine(job.Data, "updates", "FocusFortress-Setup.exe");
+                    if (requested && cached.Equals(Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                        flags += " --clear-update";
+                    try {
+                        job.Upgrade();
+                    } catch {
+                        if (requested && File.Exists(job.App)) Process.Start(job.App, flags);
+                        throw;
+                    }
+                    Process.Start(new ProcessStartInfo(job.App, flags) { WorkingDirectory = job.Root });
+                    return 0;
+                }
                 bool desktop;
                 if (!ConfirmInstall(job, out desktop)) return 0;
                 if (Platform.Running(job.Root)) throw new IOException("请先退出正在运行的 FocusFortress，再安装。");

@@ -25,31 +25,6 @@ TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
 
 def defaults():
-    def sites(names):
-        return [{"name": name, "sub": True} for name in names.split()]
-
-    applications = (
-        "哔哩哔哩",
-        "抖音",
-        "Codex",
-        "Claude",
-        "Cursor",
-        "Trae",
-        "Cherry Studio",
-        "VS Code",
-        "Visual Studio",
-        "JetBrains",
-        "Discord",
-        "Telegram",
-        "Steam",
-        "Epic",
-        "EA",
-        "omofun",
-        "RavenforTwitter",
-        "ComfyUI",
-        "Unity",
-        "Blender",
-    )
     return {
         "skin": "obsidian",
         "theme": "day",
@@ -68,12 +43,7 @@ def defaults():
             {"start": start, "end": end, "enabled": True}
             for start, end in [("08:30", "12:00"), ("14:00", "17:30"), ("19:00", "22:30")]
         ],
-        "lists": [
-            sites("notion.so yuque.com mubu.com dida365.com ankiweb.net"),
-            sites("bilibili.com x.com twitter.com douyin.com"),
-            [{"name": app} for app in applications],
-            [],
-        ],
+        "lists": [[], [], [], []],
     }
 
 

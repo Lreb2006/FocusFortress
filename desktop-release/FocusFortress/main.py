@@ -166,11 +166,16 @@ def run(args):
         )
         stop = threading.Event()
         engine = Engine(folder / "focus.db")
+        if args.start_manual:
+            engine.set_manual(True)
         if args.start_paused:
             engine.set_paused(True)
         server = LocalServer(engine, folder, stop, args.headless)
         server.start()
         try:
+            if args.clear_update and not args.headless:
+                from updater import clear_cached_setup
+                threading.Thread(target=clear_cached_setup, args=(folder,), daemon=True).start()
             if args.headless:
                 if args.check_gui:
                     run_desktop(server, True)
@@ -188,6 +193,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--tray", action="store_true")
     parser.add_argument("--start-paused", action="store_true")
+    parser.add_argument("--start-manual", action="store_true")
+    parser.add_argument("--clear-update", action="store_true")
     parser.add_argument(
         "--headless",
         action="store_true",

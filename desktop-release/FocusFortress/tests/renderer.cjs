@@ -38,6 +38,7 @@ async function run(){
     });
     await page.goto(pathToFileURL(path.join(work,'ff-live.html')).href+'?native=1');
     await page.locator('.quota').waitFor();
+    assert.deepEqual((await read()).config.lists,[[],[],[],[]]);
     assert.equal(await page.locator('.balance strong').textContent(),'60');
     await click('暂停限制');
     await page.waitForFunction(()=>state.paused);
@@ -47,14 +48,15 @@ async function run(){
     await page.locator('[data-i=entSites]').click();
     await click('添加条目');
     await page.locator('#findChoice').fill('B站');
-    assert.equal(await page.locator('.suggestion:disabled').count(),1);
+    assert.equal(await page.locator('.suggestion:disabled').count(),0);
+    await page.locator('.suggestion').filter({hasText:'哔哩哔哩'}).click();
     await page.locator('#findChoice').fill('');
     await page.locator('.suggestion').filter({hasText:'百度贴吧'}).click();
     await page.locator('.suggestion').filter({hasText:'知乎'}).click();
-    await click('添加所选 2');
+    await click('添加所选 3');
     await page.locator('#layer').waitFor({state:'hidden'});
     let data=await read();
-    assert.deepEqual(data.config.lists[1].slice(0,2).map(r=>r.name),['tieba.baidu.com','zhihu.com']);
+    assert.deepEqual(data.config.lists[1].map(r=>r.name),['bilibili.com','tieba.baidu.com','zhihu.com']);
     await page.locator('[data-i=studySites]').click();
     await click('添加条目');
     await page.locator('.suggestion').filter({hasText:'知乎'}).waitFor({state:'attached'});
@@ -136,7 +138,7 @@ async function run(){
     assert.equal(data.config.lists[3][0].name,'Notes.exe');
     assert.equal(data.config.slots.length,4);
     assert.equal(data.config.skin,'sun');
-    assert.equal(data.config.lists[1][0].name,'tieba.baidu.com');
+    assert.equal(data.config.lists[1][0].name,'bilibili.com');
     assert.equal(data.manual,false);
     await nav('记录');
     await nav('今日');

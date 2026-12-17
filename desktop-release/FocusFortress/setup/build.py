@@ -7,16 +7,22 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import zipfile
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from version import CHANGES, VERSION
+
 WORK = HERE.parents[1]
 COMPILER = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 
 
 def compile_exe(out, manifest, payload=None, icon=None, simulation=False):
+    version_file = out.parent / "Release.cs"
+    version_file.write_text('static class Release { public const string Version = "' + VERSION + '"; }')
     flags = [
         str(COMPILER),
         "/nologo",
@@ -28,6 +34,7 @@ def compile_exe(out, manifest, payload=None, icon=None, simulation=False):
         f"/out:{out}",
         f"/resource:{manifest},files.json",
         str(HERE / "Deployment.cs"),
+        str(version_file),
         str(HERE / ("Simulation.cs" if simulation else "Windows.cs")),
     ]
     if payload:
@@ -44,6 +51,8 @@ def check_payload(source):
         if not (source / name).is_file():
             raise SystemExit(f"Missing required application file: {source / name}")
     manifest = json.loads((source / "extension/manifest.json").read_text(encoding="utf-8-sig"))
+    if manifest["version"] != VERSION:
+        raise SystemExit("Extension and application versions differ")
     digest = hashlib.sha256(base64.b64decode(manifest["key"])).digest()
     extension = "".join(chr(97 + int(hex_digit, 16)) for hex_digit in digest.hex()[:32])
     if extension != "hbghanafeinaihidmnhfbpiogcihhlal":
@@ -62,7 +71,12 @@ def build(source, temp, simulation):
     manifest.write_text(json.dumps(checksums, separators=(",", ":")), encoding="utf-8")
     uninstall = temp / "Uninstall.exe"
     icon = None if simulation else source / "icon.ico"
-    compile_exe(uninstall, manifest, icon=icon)
+    old_manifest = manifest
+    if simulation:
+        old_manifest = temp / "previous.json"
+        digest = hashlib.sha256(b"old").hexdigest()
+        old_manifest.write_text(json.dumps({**checksums, "obsolete/old.dll": digest, "modified.dll": digest}))
+    compile_exe(uninstall, old_manifest, icon=icon)
     archive = temp / "payload.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         z.write(uninstall, "Uninstall.exe")
@@ -75,6 +89,13 @@ def build(source, temp, simulation):
     else:
         target = WORK / setup.name
         setup.replace(target)
+        update = {
+            "version": VERSION,
+            "changes": CHANGES,
+            "size": target.stat().st_size,
+            "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+        }
+        (WORK / "update.json").write_text(json.dumps(update, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"{target}: {len(files)} files, {target.stat().st_size} bytes")
 
 
