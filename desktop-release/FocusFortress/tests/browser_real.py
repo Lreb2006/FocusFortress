@@ -92,7 +92,7 @@ def exercise(channel, real_site):
         data.mkdir()
         engine = Engine(data / "focus.db")
         cfg = defaults()
-        cfg.update(slots=[], restWait=1, studyApps="off")
+        cfg.update(slots=[], restWait=1, studyApps="off", skin="fish")
         if "--fullwait" not in sys.argv:
             cfg["studyWait"] = 3
         cfg["lists"][1].append({"name": "fun.test", "sub": True})

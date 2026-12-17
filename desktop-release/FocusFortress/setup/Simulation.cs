@@ -7,7 +7,7 @@ static class Platform
 {
     public static readonly Dictionary<string, Dictionary<string, string>> Keys =
         new Dictionary<string, Dictionary<string, string>>();
-    public static bool FailLink;
+    public static string FailLink;
     public static bool KeyExists(string key) { return Keys.ContainsKey(key); }
     public static void CreateKey(string key) { Keys.Add(key, new Dictionary<string, string>()); }
     public static object Read(string key, string name)
@@ -22,7 +22,7 @@ static class Platform
     public static void DropEmptyKey(string key) { if (Keys[key].Count == 0) Keys.Remove(key); }
     public static void Link(string path, string target)
     {
-        if (FailLink) throw new IOException("Synthetic failure");
+        if (path == FailLink) throw new IOException("Synthetic failure");
         File.WriteAllText(path, target);
     }
     public static bool IsLinkTo(string path, string target) { return File.ReadAllText(path) == target; }
@@ -47,13 +47,16 @@ static class Simulation
     {
         if (Directory.Exists(args[0])) throw new IOException("Test path already exists");
         var menu = Directory.CreateDirectory(Path.Combine(args[0], "Menu"));
-        var job = new Deployment(args[0], menu.FullName);
-        Platform.FailLink = true;
-        MustReject(job.Install);
+        var desktop = Directory.CreateDirectory(Path.Combine(args[0], "Redirected Desktop"));
+        var job = new Deployment(args[0], menu.FullName, desktop.FullName);
+        Platform.FailLink = job.DesktopLink;
+        MustReject(() => job.Install(true));
         Assert(!Directory.Exists(job.Root) && Platform.Keys.Count == 0, "rollback after link error");
-        Platform.FailLink = false;
-        job.Install();
-        MustReject(job.Install);
+        Assert(!File.Exists(job.Link), "failed desktop link rolls back start menu link");
+        Platform.FailLink = null;
+        job.Install(true);
+        Assert(Platform.IsLinkTo(job.DesktopLink, job.App), "desktop shortcut targets the app");
+        MustReject(() => job.Install(true));
         Assert(File.Exists(job.App) && File.Exists(job.Uninstaller) && File.Exists(job.Link),
                "installed files and no overwrite");
         Assert(File.ReadAllText(job.Host).Contains(Deployment.Origin) &&
@@ -66,15 +69,29 @@ static class Simulation
             MustReject(() => job.Uninstall(false));
         Assert(File.Exists(job.Uninstaller) && File.Exists(db), "locked file leaves recovery tool intact");
         File.Delete(job.App);
-        new Deployment(args[0], menu.FullName).Uninstall(true);
+        new Deployment(args[0], menu.FullName, desktop.FullName).Uninstall(true);
+        Assert(!File.Exists(job.DesktopLink), "remove owned desktop shortcut");
         Assert(File.Exists(db) && !File.Exists(job.Link) && Platform.Keys.Count == 1 &&
                Platform.Read(Deployment.Run, Deployment.Product) == null, "uninstall damaged app and retain data");
-        job.Install();
+        job.Install(false);
+        Assert(!File.Exists(job.DesktopLink) && File.Exists(job.Link), "desktop shortcut opt out");
+        job.Uninstall(true);
+        File.WriteAllText(job.DesktopLink, "another program");
+        MustReject(() => job.Install(true));
+        Assert(File.ReadAllText(job.DesktopLink) == "another program", "no shortcut overwrite");
+        File.WriteAllText(job.DesktopLink, job.App);
+        job.Install(true);
+        job.Uninstall(true);
+        Assert(File.Exists(job.DesktopLink), "leave pre-existing link alone");
+        File.Delete(job.DesktopLink);
+        job.Install(true);
+        File.WriteAllText(job.DesktopLink, "another program");
         string userFile = Path.Combine(job.Root, "personal.txt");
         File.WriteAllText(userFile, "not managed");
         File.WriteAllText(job.App, "modified");
         Platform.Write(Deployment.Run, Deployment.Product, "another installation");
         job.Uninstall(false);
+        Assert(File.ReadAllText(job.DesktopLink) == "another program", "preserve retargeted desktop shortcut");
         Assert(!File.Exists(db) && File.Exists(userFile) && File.Exists(job.App) &&
                "another installation".Equals(Platform.Read(Deployment.Run, Deployment.Product)),
                "delete app data but preserve changed and unmanaged files");

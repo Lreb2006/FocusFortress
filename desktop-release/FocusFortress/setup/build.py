@@ -24,7 +24,7 @@ def compile_exe(out, manifest, payload=None, icon=None, simulation=False):
         "/codepage:65001",
         "/target:exe" if simulation else "/target:winexe",
         "/reference:System.IO.Compression.dll,System.Web.Extensions.dll",
-        "/reference:Microsoft.CSharp.dll,System.Windows.Forms.dll",
+        "/reference:Microsoft.CSharp.dll,System.Windows.Forms.dll,System.Drawing.dll",
         f"/out:{out}",
         f"/resource:{manifest},files.json",
         str(HERE / "Deployment.cs"),

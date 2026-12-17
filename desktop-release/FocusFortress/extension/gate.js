@@ -219,39 +219,13 @@
     });
   }
 
-  // The ring and pixel trail are clipped to the same window as the timer.
-  // The backend owns every second and transition, including focus resets.
-  const tau = Math.PI * 2;
-
-
-  function shield(ctx, width, height, skin, t, progress) {
-    const colors = ["#ff8d47", themes[skin][4], themes[skin][5], "#70ddde"];
-    const index = Math.min(2, Math.floor(progress * 3));
-    const beam = ctx.createConicGradient(t * tau / 9 - Math.PI / 2, width / 2, height / 2);
-    beam.addColorStop(0, "transparent");
-    beam.addColorStop(.46, colors[index + 1] + "18");
-    beam.addColorStop(.82, colors[index + 1] + "9b");
-    beam.addColorStop(1, colors[index]);
-    ctx.save();
-    ctx.strokeStyle = beam;
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 4; i++) {
-      const inset = 3 + i * 2;
-      ctx.beginPath();
-      ctx.roundRect(inset, inset, width - 2 * inset, height - 2 * inset, 22 - inset);
-      ctx.setLineDash([2, 3 + i, 2, 8 - i, 2, 2 + i * 3]);
-      ctx.lineDashOffset = -t * (94 + i * 21);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
   function animateWait(panel) {
     const {canvas} = panel;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const start = performance.now();
     let last = -Infinity;
+    let drawEdge, edgeSkin, palette;
     function frame(now) {
       if (panel !== overlay || canvas.hidden || !canvas.isConnected) return;
       panel.frame = reduced.matches ? 0 : requestAnimationFrame(frame);
@@ -262,16 +236,22 @@
       if (!width || !height) return;
       const scale = Math.min(devicePixelRatio, 1.6);
       const w = Math.ceil(width * scale), h = Math.ceil(height * scale);
-      if (canvas.width !== w || canvas.height !== h) {
+      const skin = panel.main.dataset.skin;
+      const resized = canvas.width !== w || canvas.height !== h;
+      if (resized) {
         canvas.width = w;
         canvas.height = h;
         ctx.setTransform(scale, 0, 0, scale, 0, 0);
       }
       const t = reduced.matches ? 0 : (now - start) / 1000;
-      const skin = panel.main.dataset.skin;
+      if (resized || skin !== edgeSkin) {
+        edgeSkin = skin;
+        palette = themes[skin].slice(1);
+        drawEdge = ffCreateEdge(ctx, width, height, panel.section, skin, palette, true);
+      }
       ctx.clearRect(0, 0, width, height);
-      ffDrawBreath(ctx, width, skin, themes[skin].slice(1), t, panel.progress);
-      shield(ctx, width, height, skin, t, panel.progress);
+      ffDrawBreath(ctx, width, skin, palette, t, panel.progress);
+      drawEdge(t, panel.progress);
     }
     frame(start);
   }

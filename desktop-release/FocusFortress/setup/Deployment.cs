@@ -16,7 +16,8 @@ sealed class Deployment
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FocusFortress";
     public const string NativeName = "com.focusfortress.bridge";
     public const string Origin = "chrome-extension://hbghanafeinaihidmnhfbpiogcihhlal/";
-    public readonly string Root, Data, App, Uninstaller, Link, Host;
+    public readonly string Root, Data, App, Uninstaller, Link, DesktopLink, Host;
+    public const string DesktopEntry = "DesktopShortcut";
     public readonly string Startup;
     readonly Dictionary<string, Dictionary<string, string>> entries;
     readonly Dictionary<string, string> files;
@@ -27,11 +28,12 @@ sealed class Deployment
         "run.json", "run.tmp", "instance.lock", "errors.log", "errors.log.1"
     };
 
-    public Deployment(string local, string menu)
+    public Deployment(string local, string menu, string desktop)
     {
         Root = Path.GetFullPath(Path.Combine(local, "Programs", Product));
         Data = Path.GetFullPath(Path.Combine(local, Product));
         Link = Path.Combine(menu, Product + ".lnk");
+        if (!String.IsNullOrEmpty(desktop)) DesktopLink = Path.Combine(desktop, Product + ".lnk");
         App = Path.Combine(Root, Product + ".exe");
         Startup = Quote(App) + " --tray";
         Uninstaller = Path.Combine(Root, "Uninstall.exe");
@@ -46,7 +48,7 @@ sealed class Deployment
         entries = new Dictionary<string, Dictionary<string, string>> {
             { UninstallKey, new Dictionary<string, string> {
                 { "UninstallString", Quote(Uninstaller) }, { "DisplayName", Product },
-                { "DisplayVersion", "2.3.0" }, { "InstallLocation", Root },
+                { "DisplayVersion", "2.3.1" }, { "InstallLocation", Root },
                 { "DisplayIcon", Quote(App) + ",0" }
             } }
         };
@@ -112,7 +114,7 @@ sealed class Deployment
         }
     }
 
-    public void Install()
+    public void Install(bool desktop)
     {
         RejectLink(Root);
         RejectLink(Path.GetDirectoryName(Root));
@@ -121,6 +123,13 @@ sealed class Deployment
             throw new IOException("安装目录已有内容，请先卸载旧版或移走已有文件：\n" + Root);
         if (File.Exists(Link) || Directory.Exists(Link))
             throw new IOException("开始菜单已有同名项，未覆盖：\n" + Link);
+        if (desktop) {
+            if (DesktopLink == null || !Directory.Exists(Path.GetDirectoryName(DesktopLink)))
+                throw new IOException("无法访问桌面。请取消勾选「创建桌面快捷方式」后重试。");
+            RejectLink(DesktopLink);
+            if (Directory.Exists(DesktopLink) || (File.Exists(DesktopLink) && !Platform.IsLinkTo(DesktopLink, App)))
+                throw new IOException("桌面已有同名项。请取消勾选「创建桌面快捷方式」或重命名已有项。");
+        }
         foreach (var key in entries.Keys)
             if (Platform.KeyExists(key)) throw new IOException("已有注册项，未覆盖：\nHKCU\\" + key);
         if (Platform.Read(Run, Product) != null)
@@ -128,7 +137,7 @@ sealed class Deployment
 
         var created = new List<string>();
         var keys = new List<string>();
-        bool linked = false;
+        bool linked = false, desktopCreated = false;
         try {
             using (var payload = new ZipArchive(Resource("payload.zip"), ZipArchiveMode.Read)) {
                 // Write the standalone recovery tool first, even on an interrupted install.
@@ -150,7 +159,14 @@ sealed class Deployment
             Platform.Link(Link, App);
             linked = true;
             if (!Platform.IsLinkTo(Link, App)) throw new IOException("快捷方式创建失败：" + Link);
+            if (desktop && !File.Exists(DesktopLink)) {
+                Platform.Link(DesktopLink, App);
+                desktopCreated = true;
+                if (!Platform.IsLinkTo(DesktopLink, App)) throw new IOException("快捷方式创建失败：" + DesktopLink);
+                Platform.Write(UninstallKey, DesktopEntry, DesktopLink);
+            }
         } catch {
+            if (desktopCreated && Platform.IsLinkTo(DesktopLink, App)) File.Delete(DesktopLink);
             if (linked && Platform.IsLinkTo(Link, App)) File.Delete(Link);
             foreach (string key in keys) RemoveValues(key);
             created.Reverse();
@@ -185,6 +201,11 @@ sealed class Deployment
         RejectLink(Host);
         if (File.Exists(Host) && File.ReadAllBytes(Host).SequenceEqual(hostContents)) remove.Add(Host);
         if (File.Exists(Link) && Platform.IsLinkTo(Link, App)) remove.Add(Link);
+        // Only remove the desktop item we created, never a pre-existing or retargeted shortcut.
+        string ownedLink = Platform.Read(UninstallKey, DesktopEntry) as string;
+        if (DesktopLink != null && DesktopLink.Equals(ownedLink, StringComparison.OrdinalIgnoreCase)
+            && File.Exists(DesktopLink) && (File.GetAttributes(DesktopLink) & FileAttributes.ReparsePoint) == 0
+            && Platform.IsLinkTo(DesktopLink, App)) remove.Add(DesktopLink);
         if (!keepData) {
             foreach (string name in dataFiles) {
                 string path = Path.Combine(Data, name);
@@ -202,6 +223,7 @@ sealed class Deployment
         foreach (string key in entries.Keys.Where(name => name != UninstallKey))
             RemoveValues(key);
         ClearEmptyFolders();
+        if (ownedLink != null) Platform.DeleteMatching(UninstallKey, DesktopEntry, ownedLink);
         RemoveValues(UninstallKey);
         Platform.Finish(Uninstaller);
     }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FocusFortress",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "icons": {"16":"icon16.png","32":"icon32.png","48":"icon48.png","128":"icon128.png"},
   "description": "连接本机 FocusFortress，在当前网页显示等待和使用时长选择。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5+B3qGjSFuPtOYNZWG30PJtr81gP79/4bZB0uMfJrPmyiNQHXwdXuM0XLRjSJjith6SzDONHVUP0qxCt9uqLtalgD0N6LGhjzE03Q6wzVMVdqwu76mjqbKdsJgetx8+gkkMMvdhnI4S2cn7ilvPghg+aChwJJwS7RJSihs8Fv1eo0KZEMmWp8sc178ymEz/6Z90vKQmdYlg7QLE+3ZAvj9TBqkfFp7Gullgd3fsJ62c0yfh8HFsCJ3+b/CBYd22jh2D0PdVVWZbFsXOJxMszjprDF5yfRueX5lV9jJ/NEwBxOj8oet4NPLngLkcS8H5ABzg0kMtHfNWdPca6bvxe3QIDAQAB",

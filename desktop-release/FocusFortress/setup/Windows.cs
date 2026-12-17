@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Drawing;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -167,6 +168,48 @@ static class Platform
 
 static class Setup
 {
+#if !UNINSTALL
+    static bool ConfirmInstall(Deployment job, out bool desktop)
+    {
+        using (var form = new Form {
+            Text = "安装 FocusFortress", Font = SystemFonts.MessageBoxFont,
+            FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
+            MaximizeBox = false, MinimizeBox = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), BackColor = SystemColors.Window
+        }) {
+            var content = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Padding = new Padding(20) };
+            var destination = new Label {
+                AutoSize = true, MaximumSize = new Size(460, 0), UseMnemonic = false,
+                Text = "为当前用户安装到\n" + job.Root
+            };
+            var options = new CheckBox {
+                Text = "创建桌面快捷方式", AutoSize = true, Checked = true, Margin = new Padding(3, 18, 3, 8)
+            };
+            var details = new Label {
+                AutoSize = true, ForeColor = SystemColors.GrayText,
+                Text = "同时添加开始菜单快捷方式和浏览器通信配置。\n不会自动启动或更改开机设置。"
+            };
+            var actions = new FlowLayoutPanel {
+                AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right, Margin = new Padding(0, 18, 0, 0)
+            };
+            var install = new Button { Text = "安装", AutoSize = true, DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "取消", AutoSize = true, DialogResult = DialogResult.Cancel };
+            actions.Controls.Add(install);
+            actions.Controls.Add(cancel);
+            content.Controls.Add(destination);
+            content.Controls.Add(options);
+            content.Controls.Add(details);
+            content.Controls.Add(actions);
+            form.Controls.Add(content);
+            form.AcceptButton = install;
+            form.CancelButton = cancel;
+            bool confirmed = form.ShowDialog() == DialogResult.OK;
+            desktop = options.Checked;
+            return confirmed;
+        }
+    }
+#endif
+
     [STAThread]
     static int Main()
     {
@@ -178,7 +221,8 @@ static class Setup
                 if (!first) throw new IOException("另一个安装或卸载窗口已打开。");
                 var job = new Deployment(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    Environment.GetFolderPath(Environment.SpecialFolder.Programs));
+                    Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
 #if UNINSTALL
                 if (!String.Equals(Application.ExecutablePath, job.Uninstaller, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("请在原安装目录运行卸载器：\n" + job.Uninstaller);
@@ -190,13 +234,11 @@ static class Setup
                 MessageBox.Show("已卸载。若浏览器中还装有 FocusFortress，请在扩展管理页移除。\n"
                     + "已修改的文件和其他个人文件会保留。", title);
 #else
-                var answer = MessageBox.Show("为当前用户安装 FocusFortress？\n\n" + job.Root
-                    + "\n\n将添加开始菜单快捷方式和浏览器本机通信配置。\n不会自动启动或更改开机设置。",
-                    title, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-                if (answer != DialogResult.OK) return 0;
+                bool desktop;
+                if (!ConfirmInstall(job, out desktop)) return 0;
                 if (Platform.Running(job.Root)) throw new IOException("请先退出正在运行的 FocusFortress，再安装。");
-                job.Install();
-                MessageBox.Show("安装完成。请从开始菜单打开 FocusFortress。\n\n"
+                job.Install(desktop);
+                MessageBox.Show("安装完成。请从" + (desktop ? "桌面或开始菜单" : "开始菜单") + "打开 FocusFortress。\n\n"
                     + "网页限制需要浏览器扩展。请打开「设置」，点击「添加扩展」按引导完成安装。", title);
 #endif
                 return 0;

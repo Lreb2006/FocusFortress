@@ -1,20 +1,7 @@
 const tau=Math.PI*2;
 let stopAnimations=()=>{};
-function drawPetal(c,x,y,r,angle) {
-  c.save();
-  c.translate(x,y); c.rotate(angle); c.scale(r,r);
-  c.beginPath(); c.moveTo(0,.79);
-  c.bezierCurveTo(-1,-.15,-.61,-1,0,-.56);
-  c.bezierCurveTo(.62,-1,.94,-.1,0,.79);
-  c.fill();
-  c.restore();
-}
-
-function circle(c,x,y,r,outline=false) {
-  c.beginPath();
-  c.arc(x,y,r,0,tau);
-  if(outline)c.stroke(); else c.fill();
-}
+const circle = ffCircle;
+const drawPetal = ffPetal;
 
 function particle(c,x,y,r,a,idx,kind=theme){
   if(kind==='sakura')return drawPetal(c,x,y,r*2.2,a);
@@ -66,36 +53,23 @@ function track(w,h,r,phase){
   return corner(r,r,(s-y)/r+Math.PI);
 }
 
-function borderMotion(canvas,shield) {
+function borderMotion(canvas) {
   const {ctx:c,w,h}=fitCanvas(canvas);
-  const pad=shield?6:9;
+  const pad=9;
   const radius=Math.min((h-pad*2)/2,parseFloat(getComputedStyle(canvas.parentElement).borderTopLeftRadius)||2);
   const palette=themes[theme];
   const count=theme==='sand'?185:theme==='obsidian'?110:theme==='sakura'?10:24;
   const pointer={x:-100,y:-100};
-  if(!shield){
-    canvas.parentElement.onpointermove=e=>{
-      const rect=canvas.getBoundingClientRect();
-      pointer.x=e.clientX-rect.left;pointer.y=e.clientY-rect.top;
-    };
-    canvas.parentElement.onpointerleave=()=>{pointer.x=-100;};
-  }
+  canvas.parentElement.onpointermove=e=>{
+    const rect=canvas.getBoundingClientRect();
+    pointer.x=e.clientX-rect.left;pointer.y=e.clientY-rect.top;
+  };
+  canvas.parentElement.onpointerleave=()=>{pointer.x=-100;};
+  const colors=[palette[5],palette[6],palette[4]];
+  const front=theme==='court'?4:theme==='sand'?1.22:theme==='obsidian'?1.1:2.2;
   return t=>{
     c.clearRect(0,0,w,h);
-    const phase=t/(shield?9:5);
-    const progress=shield?1-waitLeft()/Math.max(1,gate.total):1;
-    const colors=shield?['#ff8d47',palette[5],palette[6],'#70ddde']:[palette[5],palette[6],palette[4]];
-    const front=theme==='court'?4:theme==='sand'?1.22:theme==='obsidian'?1.1:2.2;
-    if(shield) {
-      // Preserve the warm-to-cool pixel shield under each theme's own particles.
-      for(let i=0;i<145;i++){
-        const tail=i/145;
-        const [x,y]=track(w-pad*2,h-pad*2,radius,phase-tail*.37);
-        c.globalAlpha=(1-tail)*(.75+.22*Math.sin(i+t*3));
-        c.fillStyle=colors[Math.min(3,Math.floor(progress*3+tail*1.9))];
-        c.fillRect(x+pad+Math.sin(i*19)*3,y+pad+Math.cos(i*43)*3,2,2);
-      }
-    }
+    const phase=t/5;
     for(let i=0;i<count;i++){
       const f=i/count;
       const pos=phase-f*(theme==='sand'?.99:theme==='obsidian'?.53:.85);
@@ -108,7 +82,7 @@ function borderMotion(canvas,shield) {
         const push=(32-d)*.42/d;
         x+=(x-pointer.x)*push;y+=(y-pointer.y)*push;
       }
-      c.fillStyle=c.strokeStyle=shield?colors[Math.min(3,Math.floor(progress*3+f))]:colors[i%3];
+      c.fillStyle=c.strokeStyle=colors[i%3];
       c.globalAlpha=(.22+.78*(1-f))*(.8+.2*Math.cos(i*2.3+t*2));
       const size=front*(1-f*.5);
       particle(c,x,y,size,t+i,i);
@@ -276,7 +250,8 @@ function redraw() {
     else paint(canvas,art[theme].scene);
   }
   for(const canvas of visible('.beam')){
-    if(!modal||canvas.closest('#layer'))frames.push(borderMotion(canvas,canvas.classList.contains('shield')));
+    if(modal && !canvas.closest('#layer'))continue;
+    frames.push(canvas.classList.contains('shield') ? edgeMotion(canvas, true) : borderMotion(canvas));
   }
   for(const canvas of visible('.breath'))frames.push(breath(canvas));
   for(const canvas of visible('.timeSpark'))frames.push(timeSpark(canvas));

@@ -36,6 +36,17 @@ test("Gate keeps forms and scroll, releases on disconnect, confirms and cancels 
       };
     });
     await page.addScriptTag({path: path.resolve(__dirname, "../extension/wait-art.js")});
+    await page.evaluate(() => {
+      const createEdge = window.ffCreateEdge;
+      window.ffCreateEdge = (ctx, w, h, parent, skin, palette, waiting) => {
+        const draw = createEdge(ctx, w, h, parent, skin, palette, waiting);
+        window.trail = {skin, waiting, frames: 0};
+        return (time, progress) => {
+          draw(time, progress);
+          window.trail.frames++;
+        };
+      };
+    });
     await page.addScriptTag({path: path.resolve(__dirname, "../extension/gate.js")});
     assert.deepEqual(await page.evaluate(() => calls.at(-1)), {action: "focus", visible: true, hidden:false});
     const show = (state, extra = {}) => page.evaluate(message => window.respond(message), {
@@ -48,6 +59,20 @@ test("Gate keeps forms and scroll, releases on disconnect, confirms and cancels 
     await show("wait");
     assert.equal(await page.evaluate(() => gate.querySelector(".clock").textContent), "05:00");
     assert.equal(await page.evaluate(() => gate.querySelector("main").dataset.skin), "obsidian");
+    // Change skins without replacing the timer. Check the actual outer strip, not the ring or scene.
+    for (const skin of ["obsidian", "sand", "sakura", "post", "fish", "court", "film",
+                        "cd", "sun", "clay", "print", "book", "space"]) {
+      await show("wait", {skin});
+      await page.waitForFunction(name => window.trail?.skin === name && trail.waiting && trail.frames >= 2,
+                                 skin, {timeout: 2500});
+      assert.ok(await page.evaluate(() => {
+        const canvas = gate.querySelector("canvas");
+        const ctx = canvas.getContext("2d");
+        const {width: w, height: h} = canvas;
+        const strips = [[0, 0, w, 21], [0, h - 21, w, 21], [0, 0, 21, h], [w - 21, 0, 21, h]];
+        return strips.some(rect => ctx.getImageData(...rect).data.some((value, i) => i % 4 === 3 && value > 30));
+      }), skin);
+    }
     await show("wait",{seconds:299,total:300,skin:"sun"});
     assert.deepEqual(await page.evaluate(()=>[
       getComputedStyle(gate.querySelector("section")).backgroundColor,
