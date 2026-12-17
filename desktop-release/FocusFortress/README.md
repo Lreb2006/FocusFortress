@@ -1,4 +1,4 @@
-# FocusFortress 2.4.3
+# FocusFortress 2.4.4
 
 Windows 桌面程序。面板、等待窗和倒计时浮条均为独立的无标题栏窗口，使用系统 WebView2 运行时。打开面板无需启动浏览器，也无需安装 Python。浏览器扩展只用于网页拦截。
 
@@ -11,6 +11,8 @@ Windows 桌面程序。面板、等待窗和倒计时浮条均为独立的无标
 5. 要退出时用托盘菜单或面板的「退出程序」。要卸载时，在 Windows 设置的「已安装的应用」中卸载 FocusFortress，再在各浏览器移除扩展。卸载可选择是否保留个人记录。
 
 ## 版本更新
+
+v2.4.4 修复了网页娱乐期间通信中断后原标签页可能一直放行的问题。升级后，请在 `edge://extensions/` 或 `chrome://extensions/` 重新加载 FocusFortress，再刷新之前打开的网页。
 
 从 v2.3.1 或更早版本升级，直接运行新版安装包并确认更新，无需先卸载。安装包仅替换程序文件，保留名单、主题、作息、记录、快捷方式和开机启动设置。
 
@@ -55,7 +57,7 @@ Windows 桌面程序。面板、等待窗和倒计时浮条均为独立的无标
 
 ## 范围与数据
 
-扩展处理已授权的 Chrome 和 Edge 普通网页，等待期间覆盖顶层页面，暂停该页面中的原生音视频。没有接管网络请求，网页资源仍可能加载。浏览器内部页、本机回环地址、扩展无权访问的页面及未启用扩展的配置不受管理。桌面端退出或连接中断时解除网页拦截。
+扩展处理已授权的 Chrome 和 Edge 普通网页，等待期间覆盖顶层页面，暂停该页面中的原生音视频。没有接管网络请求，网页资源仍可能加载。浏览器内部页、本机回环地址、扩展无权访问的页面及未启用扩展的配置不受管理。桌面端退出或连接中断时解除网页拦截。已连接的前台页面断线后会自动重试，恢复通信时重新检查权限。已经结算的授权不会续期。若桌面端长时间离线，重新启动后切回目标标签或刷新一次。
 
 桌面端按当前用户的前台主窗口判断，软件可以先启动，随后窗口被收起。等待窗若没有焦点，点击等待窗即可开始。后台服务、系统对话框、其他用户的窗口不处理。程序不是开机前的系统封锁，托盘可以暂停、退出，登录自启默认关闭。
 
@@ -91,11 +93,12 @@ node --test tests/extension.cjs tests/extension-ui.cjs tests/packaged.cjs
 ..\buildenv\Scripts\python.exe -B tests/desktop_real.py --packaged
 ..\buildenv\Scripts\python.exe -B tests/desktop_real.py --policy
 py -3.12 -B tests/browser_real.py --only msedge --installed-host
+py -3.12 -B tests/browser_real.py --only msedge --installed-host --five-minutes
 py -3.12 -B tests/browser_real.py --live
 py -3.12 -B tests/browser_real.py --only chrome --live --natural
 py -3.12 -B tests/browser_real.py --only chrome --live --fullwait --capture
 ```
 
-网页测试默认用本地内容，`--live` 使用未登录的真实 B 站首页；白名单、表单和视频测试使用受控内容。普通实测压缩等待参数，`--natural` 让一分钟许可自然走完，`--fullwait` 使用实际五分钟等待并在最后一秒切走。`--capture` 保存浏览器实测截图到源码上一级。
+网页测试默认用本地内容，并验证前台页面断线后自动重新拦截。`--live` 使用未登录的真实 B 站首页；白名单、表单和视频测试使用受控内容。普通实测压缩等待参数，`--natural` 让一分钟许可自然走完，`--fullwait` 使用实际五分钟等待并在最后一秒切走。`--five-minutes` 单独复验休息时段的黑名单网页：等待 15 秒，选择 5 分钟，停留在同一标签页直到到期，检查拦截和扣时。`--capture` 保存浏览器实测截图到源码上一级。
 
 通信协议参考：[Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 和 [Edge Native Messaging](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging)。

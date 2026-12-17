@@ -45,6 +45,7 @@ function simulation(userAgent = "Chrome/131") {
     id, onStartup: channel(), onInstalled: channel(), onConnect: channel(),
     connectNative(name) {
       assert.equal(name, "com.focusfortress.bridge");
+      bridge.disconnected = false;
       connections++;
       return bridge;
     }
@@ -185,6 +186,47 @@ test("An active grant survives reload and host change; local navigation releases
   assert.equal(env.requests.at(-1).action, "leave");
   assert.equal(env.requests.at(-1).ticket, "t1");
   assert.equal(env.count(), 1);
+});
+
+test("A dropped grant is rechecked on the stationary foreground document with no stale ticket", async () => {
+  const env = simulation();
+  const gate = await env.activate();
+  await env.reply("active");
+  env.tick();
+  const stale = env.requests.at(-1);
+  await env.bridge.onDisconnect.emit();
+  assert.equal(gate.messages.at(-1).state, "allow");
+  const [[retry, delay]] = env.timers;
+  assert.equal(delay, 500);
+  retry();
+  assert.equal(gate.messages.at(-1).state, "check");
+  await gate.onMessage.emit({action:"focus", visible:true, hidden:false});
+  assert.equal(env.count(), 2);
+  assert.equal(env.requests.at(-1).ticket, "");
+  await env.reply("wait", {ticket:"new"});
+  await env.reply("close", {}, stale);
+  assert.equal(gate.messages.at(-1).state, "wait");
+  assert.deepEqual(env.removed, []);
+});
+
+test("Recovery stops on backgrounding or repeated native host failure", async () => {
+  for (const hidden of [true, false]) {
+    const env = simulation();
+    const gate = await env.activate();
+    await env.reply("active");
+    await env.bridge.onDisconnect.emit();
+    if (hidden) await env.windows.onFocusChanged.emit(-1);
+    for (let i=0; i<6 && env.timers.size; i++) {
+      const [retry] = env.timers.keys();
+      env.timers.delete(retry);
+      retry();
+      if (gate.messages.at(-1).state !== "check") break;
+      await gate.onMessage.emit({action:"focus", visible:true});
+      await env.bridge.onDisconnect.emit();
+    }
+    assert.equal(env.count(), hidden ? 1 : 5);
+    assert.equal(env.timers.size, 0);
+  }
 });
 
 test("Native error, timeout or late reply fails open; cancel belongs only to the document", async () => {

@@ -5,6 +5,10 @@ const pages = new Map();
 const pending = new Map();
 const prompts = new Set(["wait", "choose", "busy", "denied"]);
 let native = null;
+let connected = false;
+let retry = 0;
+let retryTimer;
+const retryDelays = [500, 1500, 4000, 10000];
 let sequence = 0;
 let foreground = null;
 let selection = 0;
@@ -30,10 +34,23 @@ function display(page, reply = {state: "allow"}) {
 function offline(port) {
   if (native !== port) return;
   native = null;
+  const recover = connected || retry > 0;
+  connected = false;
   for (const request of pending.values()) clearTimeout(request.timer);
   pending.clear();
   for (const page of pages.values()) reset(page);
   port?.disconnect();
+  // Only recover a previously working foreground connection. A closed
+  // desktop app must not cause an unbounded loop launching native hosts.
+  if (!recover || retry >= retryDelays.length) return;
+  const page = pages.get(foreground);
+  if (!page?.visible || !page.port) return;
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    if (!native && page === pages.get(foreground) && page.visible && page.port) {
+      display(page, {state: "check"});
+    }
+  }, retryDelays[retry++]);
 }
 
 function reset(page) {
@@ -47,6 +64,7 @@ function reset(page) {
 
 function connect() {
   if (native) return;
+  clearTimeout(retryTimer);
   try {
     const port = chrome.runtime.connectNative(NATIVE_HOST);
     native = port;
@@ -63,7 +81,7 @@ function connect() {
 }
 
 function send(page, action = "poll", seconds) {
-  // Never start a new host from a timer, a hidden tab, or disconnect cleanup.
+  // Polling and cleanup never start a native host.
   const port = native;
   if (!port) return;
   const {tab, host, visible, ticket} = page;
@@ -90,6 +108,8 @@ function receive(reply) {
   if (reply.id <= page.applied) return;
   page.applied = reply.id;
   if (reply.online !== true) return reset(page);
+  connected = true;
+  retry = 0;
 
   if (reply.state === "close") {
     // Never turn a stale grant, generic timeout or lost connection into a tab close.
@@ -126,7 +146,7 @@ function forget(id) {
 }
 
 function setVisible(page, visible, covered = false) {
-  if (visible === page.visible && covered === !!page.covered) return;
+  if (visible === page.visible && covered === !!page.covered && (!visible || native)) return;
   page.visible = visible;
   page.covered = covered;
   if (visible) connect();

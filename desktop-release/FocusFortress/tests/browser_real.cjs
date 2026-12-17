@@ -123,32 +123,60 @@ async function run(){
     assert.equal((await call()).spent,0);
     assert.ok(!fun.isClosed());
     report("Tab switch reset and Escape cancelled without charging");
-    // The extension intentionally never closes a tab mid-navigation. Wait for the
-    // real site to finish loading before testing an early end on its granted tab.
-    if(mode==="live")await fun.waitForLoadState("load",{timeout:60000});
+    // A live page can keep loading media well beyond its grant. In that case
+    // the extension must cover the document instead of closing a navigation.
     if(full){
       const current=await call();
       await call("configure",{revision:current.revision,config:{...current.config,studyWait:3}});
     }
+    const fiveMinutes = process.env.FF_FIVE === "1";
+    if (fiveMinutes) {
+      assert.equal(mode, "local");
+      await webModes({restWeb:"blacklist", restWait:15});
+      await call("manual",{value:false});
+    }
     await fun.bringToFront();
-    await until(()=>fun.hasText("1 分钟"),"No duration choices",6700);
+    await until(()=>fun.hasText(fiveMinutes ? "5 分钟" : "1 分钟"),"No duration choices",fiveMinutes ? 19000 : 6700);
     await capture(fun,"choose");
     assert.equal((await call()).pass,null);
-    await fun.keyboard.press("Tab");
+    for (let i=0; i<(fiveMinutes ? 3 : 1); i++) await fun.keyboard.press("Tab");
     await fun.keyboard.press("Enter");
     const active=await until(async()=>(await call()).pass,"Web confirmation did not create a grant");
     assert.equal(active.name,mode==="live"?"bilibili.com":"fun.test");
     await until(async()=>!(await fun.gate()),"Grant recorded but the overlay was not removed",2200);
-    await study.bringToFront();
+    if (fiveMinutes) {
+      // Match an already open, single-page site during a restricted break.
+      assert.equal(active.end-active.start,300000);
+      await fun.evaluate(()=>history.pushState({}, "", "/feed"));
+      report("5 minute grant on foreground tab, no reload or focus change");
+      for (let minute=1; minute<=5; minute++) {
+        await delay(Math.max(0,active.start+minute*60000-1500-Date.now()));
+        assert.equal((await call()).pass?.ticket,active.ticket);
+        assert.ok(!fun.isClosed() && !await fun.gate());
+        report("Grant still valid at",Date.now()-active.start,"ms");
+      }
+      await until(()=>fun.isClosed(),"Foreground tab unrestricted after expiry");
+      const result = await call();
+      assert.equal(result.pass,null);
+      assert.equal(result.spent,300000);
+      assert.equal(result.log[0].ms,300000);
+      assert.ok(!study.isClosed());
+      report("Foreground expiry enforced after",Date.now()-active.start,"ms; billed 300000 ms");
+      await call("quit");
+      return;
+    }
+    const loading = mode === "live" && await fun.evaluate(()=>document.readyState !== "complete");
+    if (!loading) await study.bringToFront();
     await delay(400);
     const natural=process.env.FF_NATURAL==="1";
     if(!natural)await call("end",{ticket:active.ticket});
-    await until(()=>fun.isClosed(),"Only the granted tab should have closed",natural?66000:7000);
+    await until(async()=>fun.isClosed() || (loading && await fun.gate().catch(()=>false)),
+      "Granted tab stayed open and unrestricted",natural?66000:7000);
     assert.ok(!study.isClosed() && !await study.gate());
     const used=await call();
     if(natural)assert.equal(used.spent,60000);
     else assert.ok(used.spent>=350 && used.spent<60000);
-    report(natural?"Natural expiry":"Early end","closed only the permitted entertainment tab. Charged ms:",used.spent);
+    report(natural?"Natural expiry":"Early end",fun.isClosed()?"closed only the permitted tab":"covered loading page","Charged ms:",used.spent);
     const other=await open("https://notes.test/hello");
     async function webModes(settings){
       const state=await call();
@@ -189,6 +217,17 @@ async function run(){
     assert.ok(mediaStopped,"Video playback was not paused underneath gate");
     report("Video paused behind gate");
     await until(()=>last.hasText("1 分钟"),"Rest choices missing");
+    await last.keyboard.press("Tab");
+    await last.keyboard.press("Enter");
+    await until(async()=> (await call()).pass && !await last.gate(),"Missing second grant");
+    // Drop only the test profile's native port. Do not reload or move focus.
+    await worker.evaluate(()=>native.disconnect());
+    await until(async()=>!(await call()).pass,"Disconnected grant still billed",11000);
+    await until(()=>last.gate(),"Ungated after native disconnect on a stationary page",9000);
+    report("Native connection recovered and blocked the same document");
+    await worker.evaluate(()=>[...pages.values()].find(p=>p.visible).port.disconnect());
+    await until(()=>last.hasText("1 分钟"),"Content port did not reconnect",8000);
+    report("Content port recovered without tab activation");
     await call("quit");
     await until(async()=>!(await last.gate()) && !fs.existsSync(file),"Gate survived shutdown");
     await last.reload();

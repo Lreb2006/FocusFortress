@@ -125,6 +125,7 @@ def exercise(channel, real_site):
                         **os.environ,
                         "FF_FULLWAIT": "1" if "--fullwait" in sys.argv else "0",
                         "FF_NATURAL": "1" if "--natural" in sys.argv else "0",
+                        "FF_FIVE": "1" if "--five-minutes" in sys.argv else "0",
                         "FF_EVIDENCE": "1" if "--capture" in sys.argv else "0",
                     },
                 )

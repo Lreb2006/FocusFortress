@@ -119,6 +119,8 @@
   let port = null;
   let overlay = null;
   let timer = 0;
+  let reconnectTimer = 0;
+  let reconnectDelay = 500;
   let sending = false;
   const visible = () => !document.hidden && document.hasFocus() && !document.prerendering;
   const duration = seconds => [Math.floor(seconds / 60), seconds % 60]
@@ -145,14 +147,14 @@
     try {
       port?.postMessage(message);
     } catch {
-      clear();
-      port = null;
+      lostPort();
     }
   }
 
   function focus() {
     const active = visible();
     if (document.hidden) clear();
+    if (active && !port) return connect();
     post({action: "focus", visible: active, hidden: document.hidden});
   }
 
@@ -325,6 +327,7 @@
   }
 
   function show(reply) {
+    reconnectDelay = 500;
     if (reply.state === "check") return focus();
     if (reply.state === "allow" || document.hidden) return clear();
     if (!visible() && !overlay) return;
@@ -383,17 +386,33 @@
     overlay.limit = limit;
   }
 
+  function lostPort() {
+    port = null;
+    clear();
+    clearTimeout(reconnectTimer);
+    if (!visible() || !chrome.runtime?.id || reconnectDelay > 8000) return;
+    reconnectTimer = setTimeout(() => {
+      if (!port && visible()) connect();
+    }, reconnectDelay);
+    reconnectDelay *= 2;
+  }
+
   function connect() {
     if (port) return focus();
     if (!chrome.runtime?.id) return;
-    const next = chrome.runtime.connect({name: "gate"});
+    clearTimeout(reconnectTimer);
+    let next;
+    try {
+      next = chrome.runtime.connect({name: "gate"});
+    } catch {
+      return lostPort();
+    }
     port = next;
     next.onMessage.addListener(show);
     next.onDisconnect.addListener(() => {
       void chrome.runtime.lastError;
       if (port !== next) return;
-      port = null;
-      clear();
+      lostPort();
     });
     focus();
   }
@@ -426,6 +445,7 @@
   window.addEventListener("blur", focus);
   document.addEventListener("visibilitychange", focus);
   window.addEventListener("pagehide", () => {
+    clearTimeout(reconnectTimer);
     clear();
     port?.disconnect();
     port = null;
