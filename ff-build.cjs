@@ -5,7 +5,7 @@ const data = name => fs.readFileSync(path.join(__dirname,name)).toString('base64
 const live = process.argv.includes('--live');
 const files = ['ui-picker-v2/effects.js','ff-themes.js','desktop-release/FocusFortress/extension/wait-art.js',
   'ff-nature.js','ff-print.js','ff-pop.js','ff-motion.js','ff-obsidian.js',
-  'ff-fronts.js','ff-edges.js','ff-window.js','ff-views.js'];
+  'ff-fronts.js','ff-edges.js','ff-window.js','ff-policy.js','ff-views.js'];
 if (live) files.push('ff-catalog.js','ff-live.js');
 else files.push('ui-picker-v2/data.js','ff-app.js');
 const script = files.map(read).join('\n;\n');

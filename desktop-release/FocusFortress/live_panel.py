@@ -12,6 +12,7 @@ import time
 from server import INSTALL_DIR, set_startup, startup_command, startup_value
 from shortcuts import desktop_apps
 from windows_apps import activate_running
+from rules import mode_for, classify
 
 
 class Panel:
@@ -185,12 +186,21 @@ class LiveDashboard:
     def _publish(self, response=None):
         data = self.server.admin_call({"op": "state"})
         current = data["pass"]
-        key = (data["revision"], current and current["ticket"], data["spent"])
+        key = (data["revision"], current and current["ticket"], data["spent"], data.get("study"))
         if key != self.previous or response:
             data = self.server.admin_call({"op": "state", "history": True})
             current = data["pass"]
-            self.previous = (data["revision"], current and current["ticket"], data["spent"])
+            self.previous = (data["revision"], current and current["ticket"], data["spent"], data.get("study"))
             data["extensionPath"] = str(INSTALL_DIR / "extension")
+            # Blacklist entries serve as shortcuts, never as access rules in whitelist mode.
+            config = data["config"]
+            data["direct"] = {}
+            for web, group, index in ((True, "entSites", 1), (False, "apps", 2)):
+                if config and mode_for(config, web, data["study"]) == "whitelist":
+                    data["direct"][group] = [
+                        i for i, item in enumerate(config["lists"][index])
+                        if not classify(config, web, item["name"], data["study"])
+                    ]
         else:
             del data["config"]
         self.panel.send({"event": "state", "data": data, **(response or {})})
@@ -236,13 +246,15 @@ class LiveDashboard:
             raise ValueError("使用状态已变化，请重新申请")
         config = data["config"]
         web = message.get("op") == "visit"
-        if not config["webEnabled" if web else "appsEnabled"]:
+        if mode_for(config, web, data["study"]) == "off":
             raise ValueError("当前限制未开启")
         items = config["lists"][1 if web else 2]
         index = message.get("index")
         if type(index) is not int or not 0 <= index < len(items):
             raise ValueError("请选择名单中的条目")
         name = items[index]["name"]
+        if not classify(config, web, name, data["study"]):
+            raise ValueError("当前目标可直接使用")
         if web:
             if not data["webSeen"]:
                 raise ValueError("请先连接浏览器扩展")

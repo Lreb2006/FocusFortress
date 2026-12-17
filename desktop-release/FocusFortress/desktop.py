@@ -357,7 +357,7 @@ class Desktop:
 
     def _request(self, window, ticket, action="poll", **kwargs):
         return self.engine.request(
-            owner="app:" + window.key, target=window.name, action=action, ticket=ticket, **kwargs
+            owner="app:" + window.key, target=window.identity, action=action, ticket=ticket, **kwargs
         )
 
     def _dismiss(self, restore=False):
@@ -467,9 +467,9 @@ class Desktop:
         if self.engine.paused:
             self.close()
             return
-        config = self.engine.config
-        names = [entry["name"] for entry in config["lists"][2]] if config["appsEnabled"] else []
-        current = windows_apps.foreground(names) if names else None
+        current = windows_apps.foreground() if self.engine.app_mode() != "off" else None
+        if current and not self.engine.restricts_app(current.identity):
+            current = None
         key = current.key if current else None
         # Capture this before settlement: a developer can keep working in the
         # same window after expiry. Only a subsequent reactivation asks again.
@@ -480,6 +480,10 @@ class Desktop:
         if self.active:
             self._poll_active()
         if self.gate:
+            # Windows automatically focuses the next window after a minimize.
+            # Don't chain-minimize the desktop while the gate is starting.
+            if isinstance(self.gate, _HostedGate) and not self.gate.ready:
+                activation = False
             self._submit(self.gate)
         if activation:
             self._activate(current)

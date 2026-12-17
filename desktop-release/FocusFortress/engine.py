@@ -9,7 +9,10 @@ import time
 from dataclasses import dataclass
 from functools import wraps
 
-from rules import clean_config, classify, defaults, display, local_day, reset_at, schedule
+from rules import (
+    AppTarget, MODE_FIELDS, clean_config, classify, defaults, display, load_config,
+    local_day, mode_for, reset_at, schedule,
+)
 
 
 def synchronized(function):
@@ -33,7 +36,7 @@ class Wait:
 @dataclass
 class Grant:
     owner: str
-    target: str
+    target: str | AppTarget
     rule: tuple
     ticket: str
     study: bool
@@ -61,7 +64,7 @@ class Engine:
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO settings VALUES(1,1,?)", (json.dumps(defaults()),))
         self.revision, config = self.db.execute("SELECT revision,value FROM settings").fetchone()
-        self.config = clean_config({**defaults(), **json.loads(config)})
+        self.config = load_config(json.loads(config))
         self.day = None
         self.spent = 0
         self.tomato = "unknown"
@@ -148,6 +151,14 @@ class Engine:
         return self.grant
 
     @synchronized
+    def app_mode(self):
+        return "off" if self.paused else mode_for(self.config, False, self._study(self.now())[0])
+
+    @synchronized
+    def restricts_app(self, target):
+        return not self.paused and classify(self.config, False, target, self._study(self.now())[0]) is not None
+
+    @synchronized
     def web_heartbeat(self, prefix, browser=None):
         if browser not in ("edge", "chrome"):
             browser = self.web_clients.get(prefix, (None, 0))[0]
@@ -197,10 +208,8 @@ class Engine:
             for k in (
                 "studyWait",
                 "restWait",
-                "webEnabled",
-                "appsEnabled",
+                *MODE_FIELDS,
                 "slots",
-                "allDay",
                 "lists",
                 "tomatoEnabled",
             )

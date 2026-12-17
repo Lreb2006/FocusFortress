@@ -50,13 +50,38 @@ def build_sample(folder):
     return sample
 
 
+def focus_gate(gate, selector, folder, wait):
+    hwnd, pid = gate
+    if windows.has_foreground(pid) or USER.SetForegroundWindow(hwnd):
+        return
+    # A frameless WebView host isn't a UIA focusable control. Use the
+    # foreground WinForms launcher, with the expected process ID checked.
+    selector_path = folder / "selector.hwnd"
+    signal = folder / "select-now"
+    selector_path.unlink(missing_ok=True)
+    signal.unlink(missing_ok=True)
+    helper = subprocess.Popen([selector, "select", str(hwnd), str(pid)])
+    try:
+        wait(lambda: selector_path.exists() and selector_path.stat().st_size, "No selector")
+        other = int(selector_path.read_text())
+        if USER.GetForegroundWindow() != other:
+            subprocess.run([selector, "focus", str(other)], check=True, timeout=20)
+        signal.touch()
+        assert helper.wait(12) == 0
+        wait(lambda: windows.has_foreground(pid), "Gate did not receive focus")
+    finally:
+        if helper.poll() is None:
+            helper.terminate()
+            helper.wait(15)
+
+
 def packaged(folder, source=False):
     # Real main loop and tray. Only an exact path inside our test folder matches.
     sample = build_sample(folder)
     selector = folder / "TestSelector.exe"
     shutil.copyfile(sample, selector)
     config = defaults()
-    config.update(slots=[], webEnabled=False, tomatoEnabled=False, restWait=1, daily=2)
+    config.update(slots=[], studyWeb="off", restApps="blacklist", tomatoEnabled=False, restWait=1, daily=2)
     config["lists"][2] = [{"name": str(sample)}]
     data = folder / "FocusFortress"
     data.mkdir()
@@ -141,33 +166,9 @@ def packaged(folder, source=False):
             raise AssertionError(f"Button {label} not found; accessible buttons: {names}")
         result.check_returncode()
 
-    def focus_gate(gate):
-        hwnd, pid = gate
-        if windows.has_foreground(pid) or USER.SetForegroundWindow(hwnd):
-            return
-        # A frameless WebView host isn't a UIA focusable control. Use the
-        # foreground WinForms launcher, with the expected process ID checked.
-        selector_path = folder / "selector.hwnd"
-        signal = folder / "select-now"
-        selector_path.unlink(missing_ok=True)
-        signal.unlink(missing_ok=True)
-        helper = subprocess.Popen([selector, "select", str(hwnd), str(pid)])
-        try:
-            wait(lambda: selector_path.exists() and selector_path.stat().st_size, "No selector")
-            other = int(selector_path.read_text())
-            if USER.GetForegroundWindow() != other:
-                subprocess.run([selector, "focus", str(other)], check=True, timeout=20)
-            signal.touch()
-            assert helper.wait(12) == 0
-            wait(lambda: windows.has_foreground(pid), "Gate did not receive focus")
-        finally:
-            if helper.poll() is None:
-                helper.terminate()
-                helper.wait(15)
-
     def approve():
         gate = wait(lambda: USER.IsIconic(handle) and surface(), "Gate not visible")
-        focus_gate(gate)
+        focus_gate(gate, selector, folder, wait)
         print("Gate received foreground", flush=True)
         invoke(gate, "1分钟")
         print("Invoked 1-minute choice", flush=True)
@@ -236,6 +237,126 @@ def packaged(folder, source=False):
             proc.wait(6)
 
 
+def policy_test(folder):
+    """Exercise the live Windows detector and WebView gate on one disposable HWND."""
+    import live_panel
+    sample = folder / "PolicySample.exe"
+    shutil.copyfile(build_sample(folder), sample)
+    data = folder / "window.hwnd"
+    root = tk.Tk()
+    root.withdraw()
+    db = Engine(folder / "focus.db")
+    desk = Desktop(root, db, print)
+    proc = subprocess.Popen([sample, data])
+    hwnd = None
+    original = windows.foreground
+
+    def sample_only():
+        # Whitelist mode must not act on the developer's other windows during this test.
+        current = original()
+        if current and current._app.pid == proc.pid:
+            return current
+        return None
+
+    def until(condition, message, timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            root.update()
+            desk.tick()
+            if condition():
+                return
+            time.sleep(.04)
+        raise AssertionError(message)
+
+    def focus():
+        if USER.GetForegroundWindow() != hwnd and not USER.SetForegroundWindow(hwnd):
+            subprocess.run([sample, "focus", str(hwnd)], check=True, timeout=5)
+        until(lambda: USER.GetForegroundWindow() == hwnd, "Test window did not get focus")
+
+    def check_free():
+        for _ in range(8):
+            root.update()
+            desk.tick()
+            assert not USER.IsIconic(hwnd) and not desk.gate and not desk.active
+            time.sleep(.05)
+
+    def configure(mode, blocked, allowed):
+        cfg = defaults()
+        cfg.update(slots=[], studyApps=mode, studyWait=1, skin="sun")
+        cfg["lists"][2] = [{"name":name} for name in blocked]
+        cfg["lists"][3] = [{"name":name} for name in allowed]
+        db.configure(db.revision, cfg)
+
+    def gated():
+        return USER.IsIconic(hwnd) and desk.gate and desk.gate.ready
+
+    try:
+        with patch.object(windows,"foreground",sample_only), patch.object(
+            live_panel,"INSTALL_DIR",BASE.parent / "dist/FocusFortress"
+        ), patch.dict(os.environ,WEBVIEW2_USER_DATA_FOLDER=str(folder/"WebView")):
+            configure("blacklist", [str(sample)], [])
+            until(lambda: data.exists() and data.stat().st_size, "No sample")
+            hwnd = int(data.read_text())
+            assert windows._identity(hwnd).pid == proc.pid
+            focus()
+            check_free()
+            db.set_manual(True)
+            until(gated, "Active window missed at start of study")
+            assert desk.gate.data["skin"] == "sun"
+            db.set_manual(False)
+            until(lambda: not desk.gate and not USER.IsIconic(hwnd), "Rest did not restore waiting app")
+            assert db.snapshot()["spent"] == 0
+            print("Blacklist, pre-opened window, rest and wait cancellation passed",flush=True)
+            configure("blacklist", ["Another.exe"], [])
+            focus()
+            db.set_manual(True)
+            check_free()
+            configure("whitelist", [str(sample)], [sample.name])
+            check_free()
+            configure("whitelist", [], ["Another.exe"])
+            until(gated, "Unlisted app was not blocked")
+            gate_pid = desk.gate.panel.pid
+            gate_windows = []
+
+            @windows._enum_proc
+            def find_gate(handle, _):
+                pid = wt.DWORD()
+                windows._window_pid(handle, ctypes.byref(pid))
+                cls = ctypes.create_unicode_buffer(64)
+                windows._class_name(handle, cls, len(cls))
+                if pid.value == gate_pid and USER.IsWindowVisible(handle) and cls.value == "FocusFortressGate":
+                    gate_windows.append(handle)
+                return True
+
+            def gate_visible():
+                windows._enumerate(find_gate, 0)
+                return bool(gate_windows)
+
+            until(gate_visible, "Gate window was not shown")
+            print("Before explicit activation: focused", desk.gate.focused(), flush=True)
+            focus_gate((gate_windows[0],gate_pid), sample, folder, until)
+            until(lambda: desk.gate.data["state"] == "choose", "No choice appeared")
+            desk._submit(desk.gate, "approve", 60)
+            until(lambda: desk.active and not USER.IsIconic(hwnd), "Approval failed")
+            time.sleep(.4)
+            db.set_manual(False)
+            check_free()
+            spent = db.snapshot()["spent"]
+            check_free()
+            assert 350 <= spent < 6000 and db.snapshot()["spent"] == spent
+            assert proc.poll() is None and not desk.strip
+            print("Whitelist, same HWND, active grant preserved window and stopped at",spent,"ms",flush=True)
+    finally:
+        desk.close()
+        root.destroy()
+        db.shutdown()
+        if hwnd and proc.poll() is None:
+            USER.PostMessageW(hwnd, 0x0010, 0, 0)
+        if not hwnd and proc.poll() is None:
+            proc.terminate()
+        proc.wait(timeout=6)
+
+
 def run(folder):
     sample = build_sample(folder)
     editor = folder / "Cursor.exe"
@@ -243,7 +364,7 @@ def run(folder):
     selector_app = folder / "TestSelector.exe"
     shutil.copyfile(sample, selector_app)
     cfg = defaults()
-    cfg.update(slots=[], studyWait=2, restWait=1, webEnabled=False)
+    cfg.update(slots=[], studyWait=2, restWait=1, studyWeb="off", restApps="blacklist")
     cfg["lists"][2] = [{"name": str(name)} for name in (sample, editor)]
     root = tk.Tk()
     root.withdraw()
@@ -293,7 +414,7 @@ def run(folder):
         assert focus(handle), "Could not activate the test window"
         desk.tick()
         until(lambda: USER.IsIconic(handle) and desk.gate, "Window not intercepted")
-        assert desk.gate.target.name == str(exe)
+        assert desk.gate.target.identity.match([str(exe)]) == str(exe)
         print("Intercepted", exe.name, "real HWND minimized; gate", desk.gate.layout[0], flush=True)
         return proc, handle, path
 
@@ -397,7 +518,9 @@ def run(folder):
 if __name__ == "__main__":
     temp = tempfile.TemporaryDirectory(dir=BASE.parent, prefix="ff-window-")
     try:
-        if "--packaged" in sys.argv or "--source" in sys.argv:
+        if "--policy" in sys.argv:
+            policy_test(Path(temp.name))
+        elif "--packaged" in sys.argv or "--source" in sys.argv:
             packaged(Path(temp.name), source="--source" in sys.argv)
         else:
             # Keep coverage of the real fallback even when Panel.exe is built.
@@ -410,7 +533,7 @@ if __name__ == "__main__":
             try:
                 temp.cleanup()
                 break
-            except PermissionError:
-                if time.monotonic() >= deadline:
+            except OSError as error:
+                if error.winerror not in (5, 32, 145) or time.monotonic() >= deadline:
                     raise
                 time.sleep(0.25)

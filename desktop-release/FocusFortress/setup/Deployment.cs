@@ -46,7 +46,7 @@ sealed class Deployment
         entries = new Dictionary<string, Dictionary<string, string>> {
             { UninstallKey, new Dictionary<string, string> {
                 { "UninstallString", Quote(Uninstaller) }, { "DisplayName", Product },
-                { "DisplayVersion", "2.2.1" }, { "InstallLocation", Root },
+                { "DisplayVersion", "2.3.0" }, { "InstallLocation", Root },
                 { "DisplayIcon", Quote(App) + ",0" }
             } }
         };

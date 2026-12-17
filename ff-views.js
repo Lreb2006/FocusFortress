@@ -1,5 +1,5 @@
 const pages=['今日','作息','名单','记录','设置'];
-const types={studySites:'学习网站',entSites:'娱乐网站',apps:'受控软件'};
+const types={studySites:'网站白名单',entSites:'网站黑名单',apps:'软件黑名单',allowedApps:'软件白名单'};
 
 const pad=n=>String(n).padStart(2,'0');
 
@@ -76,8 +76,10 @@ function passLine(){
 }
 function home(){
   const count=Math.ceil(remaining()/60);
-  const specs=[['直通白名单',state.lists.studySites.length+' 站'],['受控应用',state.lists.apps.length+' 项'],['单次上限',singleMax()+' min']];
-  const cta=state.pass?passLine():state.paused?'<strong>限制已暂停</strong>':!remaining()?'<strong>今日额度已用完</strong>':action('申请娱乐','apply');
+  const limited=restrictedGroups().length>0;
+  const specs=[modeStat('Web'),modeStat('Apps')];
+  if(limited)specs.push(['单次上限',singleMax()+' min']);
+  const cta=state.pass?passLine():state.paused?'<strong>限制已暂停</strong>':!limited?'<span></span>':!remaining()?'<strong>今日额度已用完</strong>':action('申请娱乐','apply');
   return `<div class="hero">
     <div class="status"><i></i><span>${mode()} ${clock()}</span></div>
     <div class="balance"><strong class="remain ${count>=100?'long':''}">${count}</strong><span>min left / ${daily()}m</span></div>
@@ -96,7 +98,7 @@ function title(label,controls=''){
   return '<div class="pageTitle between"><h1>'+label+'</h1><canvas class="scene"></canvas><div class="commands">'+controls+'</div></div>';
 }
 function schedulePage(){
-  return title('学习作息',switcher('手动开启学习',state.manual,'manual')+button('添加时段','slot','solid',-1))+
+  return title('学习作息',switcher('手动开启学习',state.manual,'manual')+helpButton('手动学习','不受固定作息影响，直到手动关闭')+button('添加时段','slot','solid',-1))+
     '<div class="rows">'+state.slots.map((slot,i)=>
     '<div class="row"><strong>'+slot.start+' 至 '+slot.end+'</strong><span class="minor">'+(slot.start>slot.end?'次日':'')+'</span>'+
     switcher('启用',slot.enabled,'toggleSlot',i)+button('编辑','slot','small',i)+'</div>').join('')+'</div>'+timeline();
@@ -105,9 +107,12 @@ function tabs(items,selected,name){
   return '<div class="tabs">'+Object.entries(items).map(([id,text])=>button(text,name,id===selected?'selected':'',id)).join('')+'</div>';
 }
 function listPage(){
-  const options=Object.fromEntries(Object.entries(types).map(([key,label])=>[key,label+' ('+state.lists[key].length+')']));
-  return title('受控名单','<input type="search" id="filter" placeholder="搜索域名或软件名" value="'+nodeText(state.search)+'">'+button('添加条目','item','solid',-1))+
-    tabs(options,state.list,'list')+'<div class="rows" id="entries">'+listRows()+'</div>';
+  const apps=['apps','allowedApps'].includes(state.list);
+  const keys=apps?['apps','allowedApps']:['entSites','studySites'];
+  const options=Object.fromEntries(keys.map(key=>[key,types[key].slice(2)+' '+state.lists[key].length]));
+  return title('名单','<input type="search" id="filter" placeholder="搜索域名或软件名" value="'+nodeText(state.search)+'">'+button('添加条目','item','solid',-1))+
+    '<div class="listFilters">'+tabs({web:'网站',software:'软件'},apps?'software':'web','kind')+
+    tabs(options,state.list,'list')+'</div><div class="rows" id="entries">'+listRows()+'</div>';
 }
 
 function recordsPage(){
@@ -115,12 +120,18 @@ function recordsPage(){
     (state.pass?passLine():'')+'<div class="rows">'+state.history.map(row=>'<div class="row"><time>'+row.start+'</time><span class="minor">'+row.type+'</span><b class="grow">'+nodeText(row.name)+'</b><b>'+duration(row.seconds)+'</b></div>').join('')+'</div>';
 }
 function settingsPage(){
-  const inputs=Object.entries(fields).map(([id,[label,unit,max]])=>
-    '<label>'+label+'<input name="'+id+'" type="number" required min="1" max="'+max+'" value="'+state.settings[id]+'"><span>'+unit+'</span></label>').join('');
+  const inputs=Object.entries(fields).map(([id,[label,unit,max]])=>{
+    const help=label.includes('等待')?'申请娱乐后需要等待的时间':label.includes('上限')?'每次申请最多可以使用的时间':'网站与软件每天共用的娱乐时间';
+    return '<div class="settingRow"><label for="'+id+'">'+label+'</label>'+helpButton(label,help)+
+      '<input id="'+id+'" name="'+id+'" type="number" required min="1" max="'+max+'" value="'+state.settings[id]+'"><span>'+unit+'</span></div>';
+  }).join('');
   const options=Object.entries(toggles).map(([id,label])=>
-    '<label>'+label+'<input role="switch" type="checkbox" name="'+id+'" '+(state.settings[id]?'checked':'')+'></label>').join('');
+    '<div class="settingRow"><label for="'+id+'">'+label+'</label>'+
+    (id.startsWith('tomato')?helpButton('番茄 ToDo 联动','检测到番茄 ToDo 正在专注时进入学习状态'):'')+
+    '<input id="'+id+'" role="switch" type="checkbox" name="'+id+'" '+(state.settings[id]?'checked':'')+'></div>').join('');
   return '<form id="config">'+title('设置','<button class="solid">保存设置</button>')+
-    '<div class="cols"><div>'+options+'</div><div>'+inputs+'</div></div>'+
+    '<div class="cols"><div>'+modeSection('study','学习时段')+modeSection('rest','休息时段')+
+    '<small class="minor" id="connection"></small></div><div>'+inputs+options+'</div></div>'+
     settingsFooter();
 }
 function updateColors(){
@@ -130,6 +141,7 @@ function updateColors(){
   $('.quota').style.setProperty('--fill',value*100+'%');
 }
 function render(){
+  hideHint();
   $('#pages').innerHTML=pages.map(page=>button(page,'nav',page===state.page?'selected':'',page)).join('');
   const content={'今日':home,'作息':schedulePage,'名单':listPage,'记录':recordsPage,'设置':settingsPage};
   main.className=state.page==='今日'?'home':'detail';
@@ -141,6 +153,7 @@ function render(){
   redraw();
 }
 function show(body,kind){
+  hideHint();
   modal=kind;
   layer.hidden=false;
   main.inert=true;

@@ -8,6 +8,7 @@ import os
 import time
 from ctypes import wintypes as wt
 from dataclasses import dataclass, field
+from rules import AppTarget
 
 
 # Match main binaries, not substring matches on an installation directory.
@@ -211,7 +212,7 @@ class _Identity:
             return "game"
         return "other"
 
-    def match(self, names: list[str]) -> str | None:
+    def identity(self) -> AppTarget:
         known = self.known()
         keys = {self.exe, ntpath.normcase(self.path)}
         if known:
@@ -219,7 +220,10 @@ class _Identity:
         if self.family and (known or self.family.lower() not in _PACKAGES):
             keys.add(self.family.lower())
             keys.add(self.family.rsplit("_", 1)[0].lower())
-        return next((name for name in names if ntpath.normcase(name.strip()) in keys), None)
+        return AppTarget(known or self.path, frozenset(keys))
+
+    def match(self, names: list[str]) -> str | None:
+        return self.identity().match(names)
 
 
 def _identity(hwnd: int) -> _Identity | None:
@@ -284,6 +288,10 @@ class Window:
     @property
     def kind(self) -> str:
         return self._app.kind()
+
+    @property
+    def identity(self) -> AppTarget:
+        return self._app.identity()
 
     def alive(self) -> bool:
         return _identity(self._app.hwnd) == self._app
@@ -367,14 +375,14 @@ def activate_running(name: str) -> bool:
     return _foreground() == hwnd and target.visible()
 
 
-def foreground(names: list[str]) -> Window | None:
+def foreground(names: list[str] | None = None) -> Window | None:
     hwnd = _foreground()
-    if not names or not _main(hwnd) or _iconic(hwnd):
+    if not _main(hwnd) or _iconic(hwnd):
         return None
     app = _identity(hwnd)
     if not app:
         return None
-    name = app.match(names)
+    name = app.match(names) if names is not None else app.known() or app.path
     return Window(name, app) if name and _foreground() == hwnd else None
 
 

@@ -30,6 +30,16 @@ def native_host(root, channel):
     registry = winreg.HKEY_CURRENT_USER
     # Do not replace or remove an existing host. Simulate the installer's
     # single default value and remove it even on a browser assertion failure.
+    if "--installed-host" in sys.argv:
+        installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/FocusFortress"
+        with winreg.OpenKey(registry, key) as handle:
+            manifest = Path(winreg.QueryValueEx(handle, "")[0])
+        assert manifest == installed / "host.json"
+        spec = json.loads(manifest.read_text(encoding="utf-8-sig"))
+        assert Path(spec["path"]) == installed / "Bridge.exe"
+        assert spec["allowed_origins"] == [ORIGIN]
+        yield
+        return
     try:
         with winreg.OpenKey(registry, key):
             raise RuntimeError("An installed host is present. Skipping temporary registration.")
@@ -82,7 +92,7 @@ def exercise(channel, real_site):
         data.mkdir()
         engine = Engine(data / "focus.db")
         cfg = defaults()
-        cfg.update(slots=[], restWait=1, appsEnabled=False)
+        cfg.update(slots=[], restWait=1, studyApps="off")
         if "--fullwait" not in sys.argv:
             cfg["studyWait"] = 3
         cfg["lists"][1].append({"name": "fun.test", "sub": True})

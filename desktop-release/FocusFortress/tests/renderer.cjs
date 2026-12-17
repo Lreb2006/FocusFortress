@@ -58,11 +58,12 @@ async function run(){
     await page.locator('[data-i=studySites]').click();
     await click('添加条目');
     await page.locator('.suggestion').filter({hasText:'知乎'}).waitFor({state:'attached'});
-    assert.equal(await page.locator('.suggestion').filter({hasText:'知乎'}).isDisabled(),true);
+    assert.equal(await page.locator('.suggestion').filter({hasText:'知乎'}).isDisabled(),false);
     await page.locator('.suggestion').filter({hasText:'中国大学 MOOC'}).click();
     await click('添加所选 1');
     await page.locator('#layer').waitFor({state:'hidden'});
     assert.equal((await read()).config.lists[0][0].name,'icourse163.org');
+    await click('软件');
     await page.locator('[data-action=list][data-i=apps]').click();
     await click('添加条目');
     await page.waitForFunction(()=>catalog.status!=='正在读取');
@@ -93,6 +94,19 @@ async function run(){
     assert.equal(await page.locator('#connection').textContent(),'扩展未连接');
     assert.deepEqual(await page.locator('#pages button').allTextContents(),['今日','作息','名单','记录','设置']);
     await page.locator('[name=daily]').fill('88');
+    await page.locator('[name=studyApps][value=whitelist]+span').click();
+    await click('保存设置');
+    await page.getByText('软件白名单为空').waitFor();
+    await click('添加软件');
+    await click('手动输入');
+    await page.locator('#editor input[name=name]').fill('Notes.exe');
+    await click('保存');
+    await page.locator('#layer').waitFor({state:'hidden'});
+    assert.equal(await page.locator('[name=studyApps]:checked').inputValue(),'whitelist');
+    assert.equal(await page.locator('[name=daily]').inputValue(),'88');
+    await page.locator('[name=studyWeb][value=off]+span').click();
+    await page.locator('[name=restWeb][value=blacklist]+span').click();
+    await page.locator('[name=restApps][value=whitelist]+span').click();
     await click('添加扩展');
     assert.equal(await page.locator('#guideStatus').textContent(),'Edge 等待连接');
     await click('复制地址');
@@ -106,7 +120,8 @@ async function run(){
     assert.equal(await page.locator('[name=daily]').inputValue(),'88');
     await click('保存设置');
     await settle();
-    await nav('今日');
+    await click('返回首页');
+    assert.equal(await page.locator('.specs').innerText().then(t=>t.includes('软件白名单')),true);
     for(const key of await page.evaluate(()=>themeNames)){
       await click('切换主题');
       await page.locator('[data-theme-id='+key+']').click();
@@ -116,6 +131,9 @@ async function run(){
     await page.evaluate(()=>bridge.postMessage({op:'reload',id:-1}));
     data=await read();
     assert.equal(data.config.daily,88);
+    assert.deepEqual(['studyWeb','studyApps','restWeb','restApps'].map(k=>data.config[k]),
+      ['off','whitelist','blacklist','whitelist']);
+    assert.equal(data.config.lists[3][0].name,'Notes.exe');
     assert.equal(data.config.slots.length,4);
     assert.equal(data.config.skin,'sun');
     assert.equal(data.config.lists[1][0].name,'tieba.baidu.com');

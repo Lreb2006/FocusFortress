@@ -1,11 +1,11 @@
 // The renderer only displays engine snapshots. No local timers can grant or revoke access.
-const state={page:'今日',list:'studySites',search:'',pass:null,slots:[],history:[]};
+const state={page:'今日',list:'entSites',search:'',pass:null,slots:[],history:[]};
 const fields={
   daily:['每日娱乐额度','分钟',720],studyWait:['学习时等待','秒',1800],
   studyMax:['学习时单次上限','分钟',240],restWait:['休息时等待','秒',1800],
   restMax:['休息时单次上限','分钟',240]
 };
-const toggles={webEnabled:'网页限制<small id="connection" class="minor"></small>',allDay:'休息时也用白名单',appsEnabled:'软件限制',tomatoEnabled:'番茄 ToDo 联动<small id="tomatoStatus" class="minor"></small>',autostart:'登录时启动'};
+const toggles={tomatoEnabled:'番茄 ToDo 联动<small id="tomatoStatus" class="minor"></small>',autostart:'登录时启动'};
 const clockSeconds=()=>{
   const t=new Date();
   return t.getHours()*3600+t.getMinutes()*60+t.getSeconds();
@@ -37,6 +37,16 @@ function command(op,parameters={},done){
   bridge.postMessage({op,id,...parameters});
 }
 let saving=false;
+function confirmModes(config,commit){
+  if(config.lists[3].length||![config.studyApps,config.restApps].includes('whitelist')){
+    commit();
+    return;
+  }
+  dialog('软件白名单为空','<p>启用后，除系统必要窗口、浏览器和本程序外，其他受管软件都需要申请使用。</p>'+
+    '<div class="between">'+button('仍然启用','confirmEmpty','quiet')+button('添加软件','addAllowed','solid')+'</div>','emptyList');
+  $('[data-action=confirmEmpty]').onclick=()=>{closeLayer();commit();};
+  $('[data-action=addAllowed]').onclick=()=>{state.list='allowedApps';openCatalog();};
+}
 function save(config,done,autostart,revision=state.revision){
   if(saving)return;
   saving=true;
@@ -92,19 +102,20 @@ function syncSettings(){
   }
   if(!$('#connection'))return;
   const browsers=state.webBrowsers?.map(b=>browserNames[b]).join('、');
-  $('#connection').textContent=state.webSeen?(browsers||'扩展')+'已连接':'扩展未连接';
+  $('#connection').textContent=state.webSeen?(browsers||'扩展')+' 已连接':'扩展未连接';
   const status={running:'正在专注',idle:'空闲',unknown:'未检测到',stopped:'已停止'};
   $('#tomatoStatus').textContent=state.config.tomatoEnabled?(status[state.tomato]||'未检测到'):'';
 }
 function picker(){
+  const groups=restrictedGroups();
+  if(!groups.length){closeLayer();return;}
+  if(!groups.includes(group))group=groups[0];
   const web=group==='entSites';
-  const enabled=state.config[web?'webEnabled':'appsEnabled'];
-  let rows=state.lists[group].map((item,i)=>button('<b>'+nodeText(displayName(item))+'</b><span>'+
+  let rows=state.lists[group].map((item,i)=>state.direct?.[group]?.includes(i)?'':button('<b>'+nodeText(displayName(item))+'</b><span>'+
     nodeText(web?item.name:'切换到窗口')+'</span>','target','target',i)).join('');
-  if(!enabled)rows='<p>尚未开启'+(web?'网页':'软件')+'限制</p>';
-  else if(web&&!state.webSeen)rows='<div class="between"><p>浏览器扩展未连接</p>'+button('添加扩展','extension','small')+'</div>';
+  if(web&&!state.webSeen)rows='<div class="between"><p>浏览器扩展未连接</p>'+button('添加扩展','extension','small')+'</div>';
   else if(!rows)rows=button('添加'+types[group],'manage','small');
-  dialog('申请娱乐',tabs({entSites:'娱乐网站',apps:'受控软件'},group,'targetType')+
+  dialog('申请娱乐',targetTabs(group)+
     '<div class="targets">'+rows+'</div>','choose');
 }
 function dashboard(data){
@@ -119,7 +130,7 @@ function dashboard(data){
   Object.assign(state,data);
   if(data.config){
     const c=data.config;
-    state.lists={studySites:c.lists[0],entSites:c.lists[1],apps:c.lists[2]};
+    state.lists={studySites:c.lists[0],entSites:c.lists[1],apps:c.lists[2],allowedApps:c.lists[3]};
     state.slots=c.slots;
     state.settings={...c,autostart:data.autostart};
     if(first)drawThumbnails();
@@ -132,7 +143,7 @@ function dashboard(data){
   }
   if(modal==='choose'){
     if(state.paused||state.pass||!remaining())closeLayer();
-    else if(statusChanged||rulesChanged)picker();
+    else if(statusChanged||rulesChanged||modeChanged)picker();
   }
   const refreshPage=rulesChanged&&!skinOnly||
     (state.page==='今日'&&(passChanged||modeChanged||reset))||
@@ -253,8 +264,9 @@ document.addEventListener('submit',e=>{
   }else if(form.id==='config'){
     const config={...state.config};
     for(const id of Object.keys(fields))config[id]=Number(values[id]);
+    for(const id of policyFields)config[id]=values[id];
     for(const id of Object.keys(toggles))if(id!=='autostart')config[id]=Boolean(values[id]);
-    save(config,()=>notify('已保存'),Boolean(values.autostart));
+    confirmModes(config,()=>save(config,()=>notify('已保存'),Boolean(values.autostart)));
   }else if(form.id==='editor')saveEditor(values);
 });
 document.addEventListener('click',e=>{
@@ -290,7 +302,7 @@ document.addEventListener('click',e=>{
     case 'nav':state.page=i;render();syncSettings();return;
     case 'pause':command('pause',{value:!state.paused});return;
     case 'manual':command('manual',{value:!state.manual});return;
-    case 'apply':group=state.config.webEnabled?'entSites':'apps';picker();return;
+    case 'apply':group=restrictedGroups()[0];picker();return;
     case 'targetType':group=i;picker();return;
     case 'target':
       if(group==='apps')bridge.postMessage('forward-focus');

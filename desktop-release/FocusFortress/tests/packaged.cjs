@@ -83,7 +83,8 @@ test("Isolated app, packaged GUI resources, no web dashboard and binary bridge",
   });
   const initial = await boot();
   assert.equal(initial.remaining,3600);
-  assert.equal(initial.config.allDay,false);
+  assert.equal(initial.config.restWeb,"off");
+  assert.equal(initial.config.restApps,"off");
   await call("state",{},"absent",403);
   await call("quit",{},"bridge",400);
   await call("configure",{revision:initial.revision,config:{...initial.config,slots:[]}});
@@ -106,7 +107,8 @@ test("Isolated app, packaged GUI resources, no web dashboard and binary bridge",
   const panel=await fetch("http://127.0.0.1:"+info.port+"/");
   assert.equal(panel.status,404);
   const state=await call("state");
-  await call("configure",{revision:state.revision,config:{...state.config,restWait:1,daily:72}});
+  assert.equal((await send("poll")).state,"allow");
+  await call("configure",{revision:state.revision,config:{...state.config,restWeb:"blacklist",restWait:1,daily:72}});
   const wait=await send("poll");
   assert.equal(wait.state,"wait");
   await delay(1150);

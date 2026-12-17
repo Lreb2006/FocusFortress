@@ -57,7 +57,7 @@ function displayName(item){
 }
 
 const listIndex=()=>Object.keys(types).indexOf(state.list);
-const isApp=()=>state.list==='apps';
+const isApp=()=>state.list==='apps'||state.list==='allowedApps';
 const normalized=value=>value.trim().replaceAll('/','\\').toLowerCase();
 const matches=(term,...words)=>words.join(' ').toLowerCase().includes(term.trim().toLowerCase());
 let catalog=null;
@@ -82,9 +82,16 @@ function editItem(i){
 }
 function saveList(config){
   state.search='';
+  const draft=state.page==='设置'?new FormData($('#config')):null;
   save(config,()=>{
     closeLayer();
     render();
+    if(draft){
+      const form=$('#config');
+      for(const [name,value] of draft)form.elements.namedItem(name).value=value;
+      for(const input of $$('input[type=checkbox]',form))input.checked=draft.has(input.name);
+      syncSettings();
+    }
   });
 }
 function saveEditor(values){
@@ -112,19 +119,15 @@ function saveEditor(values){
   saveList(config);
 }
 function siteConflict(path){
-  for(const group of ['studySites','entSites']){
-    for(const item of state.lists[group]){
-      if(item.name===path||item.sub&&path.endsWith('.'+item.name)||item.name.endsWith('.'+path)){
-        if(item.name!==path)return '与 '+item.name+' 重叠';
-        return group===state.list?'已添加':'已在'+types[group];
-      }
-    }
+  for(const item of state.lists[state.list]){
+    if(item.name===path)return '已添加';
+    if(item.sub&&path.endsWith('.'+item.name)||item.name.endsWith('.'+path))return '与 '+item.name+' 重叠';
   }
   return '';
 }
 function appConflict({path,alias}){
   const keys=[path,path.split('\\').pop(),alias].filter(Boolean).map(normalized);
-  return state.lists.apps.some(item=>keys.includes(normalized(item.name)))?'已添加':'';
+  return state.lists[state.list].some(item=>keys.includes(normalized(item.name)))?'已添加':'';
 }
 function fillCatalog(){
   const container=$('#suggestions');
@@ -200,13 +203,17 @@ function addPicked(){
 }
 function handleListAction(name,i,btn){
   switch(name){
+    case 'kind':state.list=listForKind(i);state.search='';render();return;
     case 'list':state.list=i;state.search='';render();return;
     case 'item':if(Number(i)<0)openCatalog();else editItem(Number(i));return;
     case 'delete':{
       if(btn.textContent==='删除'){btn.textContent='确认删除';return;}
       const config=structuredClone(state.config);
       (modal==='slot'?config.slots:config.lists[listIndex()]).splice(editing,1);
-      saveList(config);return;
+      if(modal==='item'&&state.list==='allowedApps'&&!config.lists[3].length){
+        confirmModes(config,()=>saveList(config));
+      }else saveList(config);
+      return;
     }
     case 'library':openCatalog();return;
     case 'typeItem':editItem(-1);return;

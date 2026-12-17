@@ -147,12 +147,32 @@ async function run(){
     else assert.ok(used.spent>=350 && used.spent<60000);
     report(natural?"Natural expiry":"Early end","closed only the permitted entertainment tab. Charged ms:",used.spent);
     const other=await open("https://notes.test/hello");
+    async function webModes(settings){
+      const state=await call();
+      await call("configure",{revision:state.revision,config:{...state.config,...settings}});
+    }
+    await delay(1200);
+    assert.ok(!await other.gate(),"Blacklist affected an unlisted website");
+    await webModes({studyWeb:"whitelist"});
     await until(()=>other.gate(),"Unknown site in study not blocked");
     await call("manual",{value:false});
     await until(async()=>!(await other.gate()),"Rest should release the notes page");
     assert.equal(await other.locator("input").inputValue(),"保留的笔记");
     report("Non-listed page rechecked, same form preserved on release");
     const last=await open("https://fun.test/finish");
+    await delay(1200);
+    assert.ok(!await last.gate(),"Default rest should be unrestricted");
+    await call("manual",{value:true});
+    await until(()=>last.gate(),"Already open site was not rechecked");
+    await study.bringToFront();
+    await delay(1200);
+    assert.ok(!await study.gate(),"Whitelisted study site blocked");
+    await last.bringToFront();
+    await until(()=>last.gate(),"Missing whitelist gate");
+    await call("manual",{value:false});
+    await until(async()=>!(await last.gate()),"Waiting overlay survived the start of rest");
+    await webModes({restWeb:"blacklist"});
+    report("Blacklist, whitelist, default rest and already-open tab transitions passed");
     await until(()=>last.gate(),"Rest entertainment gate missing");
     const mediaStopped=await last.evaluate(async()=>{
       const video=document.createElement("video");

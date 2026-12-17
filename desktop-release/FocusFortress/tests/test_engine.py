@@ -8,7 +8,7 @@ from pathlib import Path
 import unittest
 
 from engine import Engine
-from rules import classify, clean_config, defaults, hostname
+from rules import AppTarget, MODE_FIELDS, classify, clean_config, defaults, hostname, load_config
 
 
 class EngineCases(unittest.TestCase):
@@ -19,6 +19,8 @@ class EngineCases(unittest.TestCase):
         self.path = Path(self.temp.name) / "focus.db"
         self.engine = self.open()
         self.addCleanup(lambda: self.engine.shutdown())
+        # Exercise existing grant and billing cases with restrictions enabled at rest.
+        self.configure(restWeb="blacklist", restApps="blacklist", studyWeb="whitelist")
 
     def open(self):
         return Engine(self.path, lambda: self.now, lambda: self.now)
@@ -64,13 +66,13 @@ class EngineCases(unittest.TestCase):
 
     def test_rest_non_listed_and_all_day(self):
         self.assertEqual(self.web(host="notes.test")["state"], "allow")
-        self.configure(allDay=True)
+        self.configure(restWeb="whitelist")
         self.assertEqual(self.web(host="notes.test")["seconds"], 15)
         self.web(visible=False, host="notes.test")
         self.step(15)
         self.assertEqual(self.web(host="notes.test")["state"], "choose")
         self.assertIsNone(self.engine.grant)
-        self.configure(allDay=False)
+        self.configure(restWeb="off")
         self.assertEqual(self.web(host="notes.test")["state"], "allow")
 
     def test_single_shared_budget_and_no_double_charge(self):
@@ -200,9 +202,67 @@ class EngineCases(unittest.TestCase):
         for name in ["localhost", "127.0.0.1", "[::1]", "[::ffff:127.0.0.1]"]:
             self.assertIsNone(classify(defaults(), True, hostname(name), True))
         cfg = defaults()
-        cfg["lists"][0].append({"name": "x.bilibili.com", "sub": False})
+        cfg["lists"][0].append({"name": "x.ankiweb.net", "sub": False})
         with self.assertRaises(ValueError):
             clean_config(cfg)
         with self.assertRaises(ValueError):
             self.engine.configure(self.engine.revision - 1, defaults())
-        self.assertEqual(self.engine.revision, 1)
+        self.assertEqual(self.engine.revision, 2)
+
+    def test_default_and_legacy_modes(self):
+        cfg = defaults()
+        self.assertEqual([cfg[k] for k in MODE_FIELDS], ["blacklist", "blacklist", "off", "off"])
+        legacy = {k: v for k, v in cfg.items() if k not in MODE_FIELDS}
+        legacy.update(lists=cfg["lists"][:3], skin="sun", daily=99, webEnabled=True, appsEnabled=True)
+        upgraded = load_config(legacy)
+        self.assertEqual(upgraded["lists"], cfg["lists"])
+        self.assertEqual(upgraded["skin"], "sun")
+        self.assertEqual(upgraded["daily"], 99)
+        self.assertEqual(upgraded["studyWeb"], "whitelist")
+        self.assertEqual(upgraded["restWeb"], "off")
+        self.assertEqual(load_config(dict(legacy, allDay=True))["restWeb"], "whitelist")
+        disabled = load_config(dict(legacy, webEnabled=False, appsEnabled=False, allDay=True))
+        self.assertTrue(all(disabled[key] == "off" for key in MODE_FIELDS))
+        with self.assertRaises(ValueError):
+            clean_config(dict(cfg, studyApps="unknown"))
+
+    def test_only_selected_list_applies(self):
+        cfg = defaults()
+        cfg["lists"][0].append({"name":"live.bilibili.com","sub":False})
+        cfg["lists"][3].append({"name":"Codex"})
+        app = AppTarget("Codex", frozenset(["codex", "codex.exe"]))
+        cfg = clean_config(cfg)
+        for web, listed, unknown in [(True, "live.bilibili.com", "unknown.test"), (False, app, "Unknown.exe")]:
+            self.assertTrue(classify(cfg, web, listed, True))
+            self.assertIsNone(classify(cfg, web, unknown, True))
+            self.assertIsNone(classify(cfg, web, listed, False))
+            cfg["studyWeb" if web else "studyApps"] = "whitelist"
+            self.assertIsNone(classify(cfg, web, listed, True))
+            self.assertTrue(classify(cfg, web, unknown, True))
+        self.assertTrue(classify(cfg, True, "a.live.bilibili.com", True))
+
+    def test_rest_releases_wait_and_active_without_close(self):
+        self.configure(slots=[], restWeb="off", restApps="off", studyWait=1)
+        for request in (self.app, self.web):
+            self.engine.set_manual(True)
+            ticket = request()["ticket"]
+            self.engine.set_manual(False)
+            self.assertEqual(request("approve", ticket, 60)["state"], "allow")
+            self.engine.set_manual(True)
+            ticket = self.approve(request, 60)
+            self.step(2)
+            self.engine.set_manual(False)
+            self.assertEqual(request(ticket=ticket)["state"], "allow")
+            self.step(5)
+        self.assertEqual(self.engine.snapshot()["spent"], 4000)
+
+    def test_schedule_rechecks_the_same_site_and_stops_charging_at_rest(self):
+        self.configure(slots=[{"start":"13:01","end":"13:02","enabled":True}],
+                       restWeb="off", studyWeb="blacklist", studyWait=1)
+        self.assertEqual(self.web()["state"], "allow")
+        self.step(60)
+        ticket = self.approve(self.web, 90)
+        self.step(59, self.web)
+        self.assertEqual(self.web(ticket=ticket)["state"], "allow")
+        self.assertIsNone(self.engine.grant)
+        self.assertEqual(self.engine.snapshot()["spent"], 59000)

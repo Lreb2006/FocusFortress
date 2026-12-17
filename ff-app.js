@@ -1,6 +1,7 @@
 const state={
   page:'今日', list:'studySites', paused:false, manual:false, search:'',
-  slots:FF.slots, lists:FF.lists, settings:FF.settings,
+  slots:FF.slots, lists:{...FF.lists,allowedApps:[]},
+  settings:{...FF.settings,studyWeb:'blacklist',studyApps:'blacklist',restWeb:'off',restApps:'off'},
   history:FF.records.slice(0,4).reverse().map(row=>({...row,seconds:row.min*60})),
   used:FF.quota.usedMin*60, pass:null
 };
@@ -9,7 +10,7 @@ const fields={
   studyMaxOnceMin:['学习时单次上限','分钟',240],restWaitSec:['休息时等待','秒',1800],
   restMaxOnceMin:['休息时单次上限','分钟',240]
 };
-const toggles={webLimit:'网页限制',restWhitelist:'休息时也用白名单',appLimit:'软件限制',tomatoLink:'番茄 ToDo 联动',autoStart:'登录时启动'};
+const toggles={tomatoLink:'番茄 ToDo 联动',autoStart:'登录时启动'};
 const clockStart=Date.now();
 const clockSeconds=()=> (FF.status.demoMinutesFromMidnight*60+Math.floor((Date.now()-clockStart)/1000))%86400;
 const spent=()=>state.used+(state.pass?state.pass.seconds-passLeft():0);
@@ -34,7 +35,7 @@ function listRows(){
 function picker(){
   const current=state.lists[group];
   const rows=current.map((item,i)=>button('<b>'+nodeText(item.name)+'</b><span>'+nodeText(item.note)+'</span>','target','target',i)).join('');
-  dialog('申请娱乐',tabs({entSites:'娱乐网站',apps:'受控软件'},group,'targetType')+
+  dialog('申请娱乐',targetTabs(group)+
     '<div class="targets">'+(rows||'<p>暂无条目</p>')+'</div>','choose');
 }
 function beginWait(item,kind){
@@ -74,7 +75,7 @@ function finish(){
 function editItem(i){
   editing=i;
   const item=state.lists[state.list][i]||{name:'',path:'',note:'',includeSub:true};
-  const app=state.list==='apps';
+  const app=state.list==='apps'||state.list==='allowedApps';
   const field=(label,id,required=false)=>'<label>'+label+'<input name="'+id+'" value="'+nodeText(item[id]||'')+'" '+(required?'required':'')+'></label>';
   dialog(i<0?'添加条目':'编辑条目',field(app?'软件名称':'域名','name',true)+field('备注','note')+
     (app?field('程序路径','path'):'<label>包含子域名<input type="checkbox" name="includeSub" '+(item.includeSub?'checked':'')+'></label>'),'item','保存');
@@ -87,6 +88,7 @@ document.addEventListener('submit',e=>{
   if(form.id==='config'){
     for(const id of Object.keys(fields))state.settings[id]=Number(values[id]);
     for(const id of Object.keys(toggles))state.settings[id]=Boolean(values[id]);
+    for(const id of policyFields)state.settings[id]=values[id];
     if(state.pass && spent()>=daily()*60)finish();
     render();notify('预览设置已保存');return;
   }
@@ -126,7 +128,7 @@ document.addEventListener('click',e=>{
       state.page=i;break;
     case 'pause': if(state.pass)finish();state.paused=!state.paused;break;
     case 'finish':finish();return;
-    case 'apply': group='entSites';picker();return;
+    case 'apply': group=restrictedGroups()[0];picker();return;
     case 'targetType':group=i;picker();return;
     case 'target':beginWait(state.lists[group][i],group);return;
     case 'skip':chooseTime();return;
@@ -135,6 +137,7 @@ document.addEventListener('click',e=>{
     case 'manual':state.manual=!state.manual;break;
     case 'toggleSlot':state.slots[i].enabled=!state.slots[i].enabled;break;
     case 'slot':editSlot(Number(i));return;
+    case 'kind':state.list=listForKind(i);state.search='';break;
     case 'list':state.list=i;state.search='';break;
     case 'item':editItem(Number(i));return;
     case 'delete':

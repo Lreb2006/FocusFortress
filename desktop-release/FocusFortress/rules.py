@@ -1,6 +1,8 @@
 """Daily schedule and explicit site/application rules. All public time values are milliseconds."""
 
 import ipaddress
+import ntpath
+from dataclasses import dataclass
 import re
 from datetime import datetime, timedelta
 from pathlib import PureWindowsPath
@@ -12,7 +14,8 @@ LIMITS = {
     "studyWait": (1, 1800),
     "restWait": (1, 1800),
 }
-FLAGS = ("appsEnabled", "webEnabled", "allDay", "tomatoEnabled")
+MODE_FIELDS = ("studyWeb", "studyApps", "restWeb", "restApps")
+MODES = ("off", "blacklist", "whitelist")
 SKINS = (
     "obsidian", "sand", "sakura", "cd", "court", "film", "print",
     "fish", "post", "book", "space", "clay", "sun",
@@ -57,9 +60,10 @@ def defaults():
         "studyWait": 300,
         "restWait": 15,
         "tomatoEnabled": False,
-        "webEnabled": True,
-        "appsEnabled": True,
-        "allDay": False,
+        "studyWeb": "blacklist",
+        "studyApps": "blacklist",
+        "restWeb": "off",
+        "restApps": "off",
         "slots": [
             {"start": start, "end": end, "enabled": True}
             for start, end in [("08:30", "12:00"), ("14:00", "17:30"), ("19:00", "22:30")]
@@ -68,6 +72,7 @@ def defaults():
             sites("notion.so yuque.com mubu.com dida365.com ankiweb.net"),
             sites("bilibili.com x.com twitter.com douyin.com"),
             [{"name": app} for app in applications],
+            [],
         ],
     }
 
@@ -97,6 +102,24 @@ def hostname(value):
     return value if value and all(DOMAIN_PART.fullmatch(x) for x in value.split(".")) else ""
 
 
+def load_config(stored):
+    """Translate the saved 2.2 schema before applying defaults. Never reset the ledger."""
+    raw = stored.copy()
+    if not any(key in raw for key in MODE_FIELDS):
+        web = raw.pop("webEnabled", True)
+        apps = raw.pop("appsEnabled", True)
+        all_day = raw.pop("allDay", False)
+        raw.update(
+            studyWeb="whitelist" if web else "off",
+            studyApps="blacklist" if apps else "off",
+            restWeb="whitelist" if web and all_day else "off",
+            restApps="off",
+        )
+        if len(raw.get("lists", [])) == 3:
+            raw["lists"] = [*raw["lists"], []]
+    return clean_config({**defaults(), **raw})
+
+
 def clean_config(raw):
     if isinstance(raw, dict) and "skin" not in raw:
         raw = {**raw, "skin": "obsidian"}
@@ -107,7 +130,9 @@ def clean_config(raw):
     for field, (lo, hi) in LIMITS.items():
         if type(raw[field]) is not int or not lo <= raw[field] <= hi:
             raise ValueError("额度或等待时长超出范围")
-    if any(type(raw[k]) is not bool for k in FLAGS):
+    if any(raw[k] not in MODES for k in MODE_FIELDS):
+        raise ValueError("限制模式无效")
+    if type(raw["tomatoEnabled"]) is not bool:
         raise ValueError("开关值无效")
     if raw["theme"] not in ("day", "night") or raw["tone"] not in ("blue", "orange", "mono"):
         raise ValueError("配色无效")
@@ -133,12 +158,12 @@ def clean_config(raw):
             busy.add(minute % 1440)
         result["slots"].append({k: s[k] for k in ("start", "end", "enabled")})
     lists = raw["lists"]
-    if not isinstance(lists, list) or len(lists) != 3:
+    if not isinstance(lists, list) or len(lists) != 4:
         raise ValueError("名单格式无效")
-    result["lists"] = [[], [], []]
-    seen_sites = {}
-    seen_apps = set()
+    result["lists"] = [[], [], [], []]
     for idx, items in enumerate(lists):
+        seen_sites = {}
+        seen_apps = set()
         if not isinstance(items, list) or len(items) > 500:
             raise ValueError("每份名单最多 500 项")
         for item in items:
@@ -148,7 +173,7 @@ def clean_config(raw):
             note = item.get("note", "")
             if not isinstance(note, str) or len(note) > 100 or not note.isprintable():
                 raise ValueError("备注最多 100 个字符")
-            if idx == 2:
+            if idx >= 2:
                 if (
                     not name
                     or len(name) > 1024
@@ -169,10 +194,10 @@ def clean_config(raw):
                 result["lists"][idx].append({"name": name, "sub": sub})
             if note.strip():
                 result["lists"][idx][-1]["note"] = note.strip()
-    for name in seen_sites:
-        parts = name.split(".")
-        if any(seen_sites.get(".".join(parts[i:])) for i in range(1, len(parts))):
-            raise ValueError("网站和子域规则重复")
+        for name in seen_sites:
+            parts = name.split(".")
+            if any(seen_sites.get(".".join(parts[i:])) for i in range(1, len(parts))):
+                raise ValueError("网站和子域规则重复")
     return result
 
 
@@ -208,20 +233,39 @@ def schedule(slots, ms):
     return False, int(next_start.timestamp() * 1000) if next_start else None
 
 
+@dataclass(frozen=True)
+class AppTarget:
+    name: str
+    keys: frozenset[str]
+
+    def match(self, names):
+        return next((name for name in names if ntpath.normcase(name.strip()) in self.keys), None)
+
+
+def mode_for(config, web, studying):
+    return config[("study" if studying else "rest") + ("Web" if web else "Apps")]
+
+
 def classify(config, web, target, studying):
     """The rule name is the authorization scope. Never persist a full URL."""
+    mode = mode_for(config, web, studying)
+    if mode == "off" or not target:
+        return None
+    whitelist = mode == "whitelist"
+    lists = config["lists"]
     if web:
-        if not target or not config["webEnabled"]:
-            return None
-        for idx in (0, 1):
-            for item in config["lists"][idx]:
-                name = item["name"]
-                if name == target or (item["sub"] and target.endswith("." + name)):
-                    return ("fun", name) if idx else None
-        return ("other", target) if studying or config["allDay"] else None
-    if config["appsEnabled"] and any(x["name"] == target for x in config["lists"][2]):
-        return ("app", target)
-    return None
+        items = lists[0 if whitelist else 1]
+        match = next((x["name"] for x in items if target == x["name"] or
+                      (x["sub"] and target.endswith("." + x["name"]))), None)
+        if whitelist:
+            return None if match else ("other", target)
+        return ("fun", match) if match else None
+    if isinstance(target, str):
+        target = AppTarget(target, frozenset([ntpath.normcase(target)]))
+    match = target.match(x["name"] for x in lists[3 if whitelist else 2])
+    if whitelist:
+        return None if match else ("app", target.name)
+    return ("app", match) if match else None
 
 
 def display(rule):
