@@ -112,6 +112,12 @@ function dismissUpdate(){
   command('dismissUpdate');
   closeLayer();
 }
+function checkUpdate(){
+  state.update={current:state.update.current,phase:'checking'};
+  command('checkUpdate');
+  if(modal==='update')syncUpdate();
+  else openUpdate();
+}
 const browserNames={edge:'Edge',chrome:'Chrome'};
 let guideBrowser='edge';
 let fromPicker=false;
@@ -355,13 +361,13 @@ document.addEventListener('click',e=>{
   if(role!=='state'||saving)return;
   switch(name){
     case 'updates':
-      if(['current','error','idle'].includes(state.update.phase)){
-        command('checkUpdate',openUpdate);
-      }else openUpdate();
+      if(['current','error','idle'].includes(state.update.phase))checkUpdate();
+      else openUpdate();
       return;
     case 'later':dismissUpdate();return;
     case 'updateAction':{
-      const op={available:'downloadUpdate',failed:'downloadUpdate',ready:'installUpdate',error:'checkUpdate'}[state.update.phase];
+      if(state.update.phase==='error'){checkUpdate();return;}
+      const op={available:'downloadUpdate',failed:'downloadUpdate',ready:'installUpdate'}[state.update.phase];
       if(op){btn.disabled=true;command(op);}
       return;
     }

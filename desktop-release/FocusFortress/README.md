@@ -1,4 +1,4 @@
-# FocusFortress 2.4.0
+# FocusFortress 2.4.1
 
 Windows 桌面程序。面板、等待窗和倒计时浮条均为独立的无标题栏窗口，使用系统 WebView2 运行时。打开面板无需启动浏览器，也无需安装 Python。浏览器扩展只用于网页拦截。
 

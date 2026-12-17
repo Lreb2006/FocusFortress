@@ -45,6 +45,26 @@ async function run(){
     await sample('sun');
     await page.locator('[data-action=apply]').waitFor();
     await page.evaluate(()=>document.fonts.ready);
+    const checkResult = phase=>page.evaluate(phase=>{
+      pushSnapshot({revision:state.revision,update:{current:'2.4.1',phase}});
+    },phase);
+    await checkResult('current');
+    await nav('设置');
+    const check=page.getByRole('button',{name:'检查更新',exact:true});
+    await check.click();
+    assert.equal(await page.evaluate(()=>lastOp),'checkUpdate');
+    await page.getByText('正在检查更新',{exact:true}).waitFor();
+    await checkResult('error');
+    await page.getByRole('button',{name:'重试'}).click();
+    await page.getByText('正在检查更新',{exact:true}).waitFor();
+    await checkResult('current');
+    await page.getByText('已是最新版本',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await check.click();
+    await page.keyboard.press('Escape');
+    await checkResult('current');
+    assert.ok(await page.locator('#layer').isHidden());
+    await page.locator('#homeMark').click();
     const update = (phase, busy=false)=>page.evaluate(({phase,busy})=>{
       pushSnapshot({revision:state.revision,updateBusy:busy,update:{
         current:'2.3.1',version:'2.4.0',size:22558208,phase,percent:37,
