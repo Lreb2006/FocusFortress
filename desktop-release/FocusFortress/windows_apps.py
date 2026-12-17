@@ -341,6 +341,24 @@ class Window:
         return bool(_post(hwnd, 0x0010, 0, 0))  # WM_CLOSE
 
 
+def minimized_at_poll(exe: str, signal_time: float) -> bool:
+    """Only trust a minimized main window whose process predates the signal."""
+    found = False
+
+    @_enum_proc
+    def visit(hwnd, _):
+        nonlocal found
+        if _iconic(hwnd) and _main(hwnd):
+            app = _identity(hwnd)
+            if app and app.exe == exe:
+                # FILETIME is in 100 ns intervals since 1601, signal_time is Unix seconds.
+                found = app.created / 10_000_000 - 11_644_473_600 <= signal_time
+        return not found
+
+    _enumerate(visit, 0)
+    return found
+
+
 def has_foreground(pid: int) -> bool:
     """Only a visible, unminimized host counts towards foreground waiting."""
     hwnd = _foreground()

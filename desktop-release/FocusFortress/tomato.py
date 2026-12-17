@@ -14,8 +14,8 @@ _BLOCK = 32768
 _HEADER = struct.Struct("<IHB")
 _FULL, _FIRST, _MIDDLE, _LAST = 1, 2, 3, 4
 _MAX_BATCH = 32 * 1024 * 1024
-_UNKNOWN = ("unknown", None)
-_IDLE = ("idle", None)
+_UNKNOWN = ("unknown", None, None)
+_IDLE = ("idle", None, None)
 
 
 class _ProcessEntry(ctypes.Structure):
@@ -150,7 +150,21 @@ def _timer(value):
     stamp = state.get("exportTime")
     if type(stamp) is not int or not 0 < stamp < 10**14:
         return _UNKNOWN
-    return "running", stamp / 1000
+    remaining = None
+    if state.get("isCountdown") is True:
+        seconds = state.get("remainingSeconds")
+        total = state.get("totalSeconds")
+        if type(seconds) is int and type(total) is int and 0 <= seconds <= total <= 86400:
+            remaining = seconds
+    return "running", stamp / 1000, remaining
+
+
+def _minimized(stamp):
+    if os.name != "nt":
+        return False
+    from windows_apps import minimized_at_poll
+
+    return minimized_at_poll("tomatodo.exe", stamp)
 
 
 def _batch_event(data):
@@ -237,9 +251,15 @@ class TomatoWatcher:
         except OSError:
             self._identity = None
             return "unknown"
-        status, stamp = self._event
+        status, stamp, remaining = self._event
         if stamp is not None:
             age = self._now() - stamp
-            if stamp < self._last_absent or not -2 <= age <= self._stale_after:
+            if stamp < self._last_absent or age < -2:
+                return "unknown"
+            if remaining is not None and age >= remaining:
+                return "idle"
+            # Electron can suspend exports while minimized. Never extrapolate
+            # a count-up or a countdown past the end reported by the client.
+            if age > self._stale_after and (remaining is None or not _minimized(stamp)):
                 return "unknown"
         return status

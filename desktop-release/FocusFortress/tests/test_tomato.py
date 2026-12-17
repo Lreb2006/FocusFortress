@@ -3,6 +3,7 @@ import os
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from tomato import TomatoWatcher
@@ -118,6 +119,36 @@ class TimerWatcherTests(unittest.TestCase):
             self.assertEqual(self.watcher.poll(), "unknown")
         self.append(timer(exportTime=self.now * 1000))
         self.assertEqual(self.watcher.poll(), "running")
+
+    @patch("tomato._minimized")
+    def test_minimized_countdown_uses_only_its_reported_remaining_time(self, minimized):
+        self.append(timer(isCountdown=True, isCountUp=False, remainingSeconds=1049, totalSeconds=3000))
+        self.now += 120
+        minimized.return_value = False
+        self.assertEqual(self.watcher.poll(), "unknown")
+        minimized.return_value = True
+        self.assertEqual(self.watcher.poll(), "running")
+        minimized.assert_called_with(NOW)
+        self.now = NOW + 1049
+        self.assertEqual(self.watcher.poll(), "idle")
+        self.append(timer(isCountdown=True, remainingSeconds=4000, totalSeconds=3000))
+        self.assertEqual(self.watcher.poll(), "unknown")
+        self.append(timer())
+        self.assertEqual(self.watcher.poll(), "unknown")
+
+    @patch("tomato._minimized", return_value=True)
+    def test_minimized_countdown_respects_pause_exit_and_restart(self, minimized):
+        running = timer(isCountdown=True, isCountUp=False, remainingSeconds=600, totalSeconds=1500)
+        self.append(running)
+        self.now += 90
+        self.assertEqual(self.watcher.poll(), "running")
+        self.append(timer(isPauseTimer=True))
+        self.assertEqual(self.watcher.poll(), "idle")
+        self.append(running)
+        self.alive = False
+        self.assertEqual(self.watcher.poll(), "idle")
+        self.alive = True
+        self.assertEqual(self.watcher.poll(), "unknown")
 
     def test_non_timer_key_and_last_operation(self):
         self.append(put(KEY + b"-other", KEY))
