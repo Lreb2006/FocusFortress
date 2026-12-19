@@ -96,7 +96,7 @@ def exercise(channel, real_site):
         if "--fullwait" not in sys.argv:
             cfg["studyWait"] = 3
         cfg["lists"][0] = [{"name": "ankiweb.net", "sub": True}]
-        cfg["lists"][1] = [{"name": name, "sub": True} for name in ("fun.test", "bilibili.com")]
+        cfg["lists"][1] = [{"name": name, "sub": True} for name in ("fun.test", "bilibili.com", "x.com")]
         engine.configure(engine.revision, cfg)
         engine.shutdown()
         gui = subprocess.Popen(
@@ -126,6 +126,7 @@ def exercise(channel, real_site):
                         "FF_FULLWAIT": "1" if "--fullwait" in sys.argv else "0",
                         "FF_NATURAL": "1" if "--natural" in sys.argv else "0",
                         "FF_FIVE": "1" if "--five-minutes" in sys.argv else "0",
+                        "FF_RECOVER": "1" if "--reconnect" in sys.argv else "0",
                         "FF_EVIDENCE": "1" if "--capture" in sys.argv else "0",
                     },
                 )

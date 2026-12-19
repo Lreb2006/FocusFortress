@@ -108,6 +108,13 @@ class LocalServer(ThreadingHTTPServer):
         if not isinstance(ticket, str) or len(ticket) > 64:
             raise ValueError("许可无效")
         self.engine.web_heartbeat(prefix, data.get("browser"))
+        # Bridge profiles change on each reconnect. Only the extension worker
+        # knows its session; content scripts cannot supply it or the tab id.
+        session = data.get("session")
+        if session is not None:
+            if not isinstance(session, str) or not re.fullmatch("[a-f0-9]{32}", session):
+                raise ValueError("浏览器会话无效")
+            prefix = "web:session:" + session + ":"
         return self.engine.request(
             prefix + str(tab),
             hostname(data.get("host")),

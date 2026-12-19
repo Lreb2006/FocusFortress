@@ -81,11 +81,17 @@ def main():
         # Chrome may hold stdin open while a different application is in front.
         # Release the bridge promptly on desktop shutdown or instance change.
         def check_owner():
+            failures = 0
             while True:
                 threading.Event().wait(0.75)
                 try:
                     if endpoint(folder).get("bridge") == info["bridge"]:
                         post(info, {"op": "ping", "profile": profile}, timeout=1.5)
+                        failures = 0
+                        continue
+                except TimeoutError:
+                    failures += 1
+                    if failures < 2:
                         continue
                 except (OSError, KeyError, ValueError, http.client.HTTPException):
                     pass

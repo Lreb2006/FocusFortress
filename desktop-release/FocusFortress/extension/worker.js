@@ -1,5 +1,7 @@
 // One native connection per browser profile. Only tab IDs and hostnames cross it.
 const NATIVE_HOST = "com.focusfortress.bridge";
+// Private to this worker. Replacing Bridge.exe must not replace a tab's identity.
+const session = crypto.randomUUID().replaceAll("-", "");
 const browser = /Edg\//.test(globalThis.navigator?.userAgent || "") ? "edge" : "chrome";
 const pages = new Map();
 const pending = new Map();
@@ -38,16 +40,25 @@ function offline(port) {
   connected = false;
   for (const request of pending.values()) clearTimeout(request.timer);
   pending.clear();
-  for (const page of pages.values()) reset(page);
+  for (const page of pages.values()) {
+    if (page.state !== "active") reset(page);
+  }
   port?.disconnect();
   // Only recover a previously working foreground connection. A closed
   // desktop app must not cause an unbounded loop launching native hosts.
   if (!recover || retry >= retryDelays.length) return;
   const page = pages.get(foreground);
-  if (!page?.visible || !page.port) return;
+  const active = [...pages.values()].find(p => p.state === "active");
+  if (!active && (!page?.visible || !page.port)) return;
   clearTimeout(retryTimer);
   retryTimer = setTimeout(() => {
-    if (!native && page === pages.get(foreground) && page.visible && page.port) {
+    if (native) return;
+    if (active && pages.get(active.tab) === active && active.state === "active") {
+      connect();
+      for (const current of pages.values()) {
+        if (current === active || current.visible) send(current);
+      }
+    } else if (page?.visible && page === pages.get(foreground) && page.port) {
       display(page, {state: "check"});
     }
   }, retryDelays[retry++]);
@@ -86,7 +97,7 @@ function send(page, action = "poll", seconds) {
   if (!port) return;
   const {tab, host, visible, ticket} = page;
   const id = ++sequence;
-  const message = {id, op: "web", browser, tab, host, visible, action, ticket};
+  const message = {id, op: "web", browser, session, tab, host, visible, action, ticket};
   if (action === "approve") message.seconds = seconds;
   const timer = setTimeout(() => offline(port), 2500);
   pending.set(id, {page, host, ticket, action, timer});
@@ -199,6 +210,7 @@ chrome.runtime.onConnect.addListener(port => {
   page.port?.disconnect();
   page.port = port;
   port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
     if (page.port !== port || pages.get(page.tab) !== page) return;
     page.port = null;
     setVisible(page, false);

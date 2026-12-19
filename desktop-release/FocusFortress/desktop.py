@@ -329,6 +329,7 @@ class _HostedGate(_Hosted):
 class _HostedStrip(_Hosted):
     def __init__(self, desktop, grant):
         self.name = display(grant.rule)
+        self.grant = grant
         self.total = max(1, math.ceil((grant.end - grant.start) / 1000))
         self.ticket = grant.ticket
         self.warned = False
@@ -341,7 +342,7 @@ class _HostedStrip(_Hosted):
     def render(self, seconds):
         self.publish(
             {"name": self.name, "ticket": self.ticket, "seconds": seconds,
-             "total": self.total, "warning": self.warned}
+             "total": self.total, "end": self.grant.end, "warning": self.warned}
         )
 
 

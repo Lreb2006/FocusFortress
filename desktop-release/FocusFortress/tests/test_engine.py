@@ -139,6 +139,36 @@ class EngineCases(unittest.TestCase):
         self.assertEqual(self.web(ticket=ticket, host="ankiweb.net")["state"], "allow")
         self.assertEqual(self.engine.snapshot()["spent"], 3000)
 
+    def test_web_reconnect_keeps_expiry_but_not_other_tabs_or_profiles(self):
+        for minutes in (10, 5):
+            ticket = self.approve(self.web, minutes * 60)
+            end = self.engine.grant.end
+            for second in range(1, minutes * 60):
+                self.step(1)
+                if second in (3, 27):
+                    self.engine.disconnect("web:oldbridge:")
+                if second in (4, 5, 28, 29):
+                    continue
+                result = self.web(ticket=ticket)
+                self.assertEqual(result["state"], "active")
+                self.assertEqual(result["seconds"], minutes * 60 - second)
+                self.assertEqual(self.engine.grant.end, end)
+            for other in ("web:first:two", "web:second:one"):
+                result = self.engine.request(other, "www.bilibili.com", True, ticket=ticket)
+                self.assertEqual(result["state"], "busy")
+            self.step(1)
+            self.assertEqual(self.web(ticket=ticket)["state"], "close")
+            self.assertEqual(self.engine.snapshot(True)["log"][0]["ms"], minutes * 60000)
+        self.assertEqual(self.engine.snapshot()["spent"], 900000)
+
+    def test_abandoned_web_session_expires_and_does_not_charge_grace(self):
+        ticket = self.approve(self.web, 600)
+        self.step(3, self.web)
+        self.step(9)
+        self.assertIsNone(self.engine.grant)
+        self.assertLessEqual(self.engine.snapshot()["spent"], 4000)
+        self.assertEqual(self.web(ticket=ticket)["state"], "wait")
+
     def test_remove_rule_pause_and_disconnect_do_not_close(self):
         ticket = self.approve(self.web, 60)
         self.step(3)

@@ -119,6 +119,7 @@
   let port = null;
   let overlay = null;
   let timer = 0;
+  let digitTimer = 0;
   let reconnectTimer = 0;
   let reconnectDelay = 500;
   let sending = false;
@@ -135,6 +136,7 @@
 
   function clear() {
     clearTimeout(timer);
+    clearTimeout(digitTimer);
     if (overlay) {
       cancelAnimationFrame(overlay.frame);
       overlay.host.remove();
@@ -219,6 +221,17 @@
           {duration:320, easing:"cubic-bezier(.2,.75,.2,1)"});
       }
     });
+  }
+
+  // Network polls validate access. Paint each digit at its own second boundary,
+  // even when two replies arrive together or a poll runs late.
+  function tickDigits() {
+    clearTimeout(digitTimer);
+    const ms = Math.max(0, overlay.deadline - Date.now());
+    const seconds = Math.ceil(ms / 1000);
+    roll(seconds);
+    overlay.progress = 1 - ms / (1000 * overlay.total);
+    if (ms > 0) digitTimer = setTimeout(tickDigits, ms - (seconds - 1) * 1000);
   }
 
   function animateWait(panel) {
@@ -344,6 +357,7 @@
     const changed = key !== overlay.key;
     applyTheme(reply.skin);
     if (changed) {
+      clearTimeout(digitTimer);
       cancelAnimationFrame(overlay.frame);
       overlay.frame = 0;
       overlay.total = 0;
@@ -364,8 +378,14 @@
     }
     if (state === "wait") {
       overlay.total = Math.max(1, seconds, reply.total || overlay.total);
-      overlay.progress = 1 - seconds / overlay.total;
-      roll(seconds);
+      if (reply.deadline) {
+        overlay.deadline = reply.deadline;
+        tickDigits();
+      } else {
+        clearTimeout(digitTimer);
+        overlay.progress = 1 - seconds / overlay.total;
+        roll(seconds);
+      }
       if (!overlay.frame) animateWait(overlay);
     }
     if (state === "busy" && changed) {

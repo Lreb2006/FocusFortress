@@ -82,6 +82,48 @@ async function run(){
     async function capture(p,name){
       if(process.env.FF_EVIDENCE==="1")await p.screenshot({path:path.join(work,channel+"-"+name+".png"),timeout:4500});
     }
+    if (process.env.FF_RECOVER === "1") {
+      await context.route("https://x.com/**",r=>r.fulfill({body:html,contentType:"text/html; charset=utf-8"}));
+      await webModes({restWeb:"blacklist",restWait:15});
+      await call("manual",{value:false});
+      const feed=await open("https://x.com/home");
+      for(const minutes of [10,5]){
+        const digits=[];
+        await until(async()=>{
+          const nodes=await feed.nodes();
+          const time=nodes.find(n=>n.role?.value==="timer")?.name?.value;
+          if(time && digits.at(-1)!==time)digits.push(time);
+          return nodes.some(n=>n.name?.value===minutes+" 分钟");
+        },"Duration choices missing",22000);
+        report("Wait digits",digits.join(" "));
+        for(let i=1;i<digits.length;i++){
+          assert.equal(Number(digits[i-1].slice(-2))-Number(digits[i].slice(-2)),1);
+        }
+        assert.ok(digits.length>=14);
+        for(let i=0;i<(minutes===10?4:3);i++)await feed.keyboard.press("Tab");
+        await feed.keyboard.press("Enter");
+        const grant=await until(async()=>(await call()).pass,"Approval missing");
+        assert.equal(grant.end-grant.start,minutes*60000);
+        await until(async()=>!await feed.gate(),"Cover remained after grant");
+        await feed.evaluate(()=>history.pushState({},"","/explore"));
+        for(const seconds of [3,27]){
+          await delay(Math.max(0,grant.start+seconds*1000-Date.now()));
+          await worker.evaluate(()=>{globalThis.oldHost=native;native.disconnect()});
+          await until(()=>worker.evaluate(()=>!!native && native!==oldHost && connected),"No reconnect",9000);
+          await delay(1100);
+          assert.deepEqual((await call()).pass,grant);
+          assert.ok(!await feed.gate());
+          report(minutes+" minute grant unchanged after reconnect at",seconds,"seconds");
+        }
+        await webModes({restWeb:"off"});
+        assert.equal((await call()).pass,null);
+        assert.equal((await call()).log.length,minutes===10?1:2);
+        await webModes({restWeb:"blacklist"});
+      }
+      assert.deepEqual(errors,[]);
+      await call("quit");
+      return;
+    }
     const study=await open("https://ankiweb.net/notes");
     await until(async()=>(await call()).webSeen,"Native connection missing");
     assert.ok(!await study.gate());
@@ -219,15 +261,23 @@ async function run(){
     await until(()=>last.hasText("1 分钟"),"Rest choices missing");
     await last.keyboard.press("Tab");
     await last.keyboard.press("Enter");
-    await until(async()=> (await call()).pass && !await last.gate(),"Missing second grant");
+    const second = await until(async()=> (await call()).pass,"Missing second grant");
+    await until(async()=>!await last.gate(),"Second grant still gated");
     // Drop only the test profile's native port. Do not reload or move focus.
-    await worker.evaluate(()=>native.disconnect());
-    await until(async()=>!(await call()).pass,"Disconnected grant still billed",11000);
-    await until(()=>last.gate(),"Ungated after native disconnect on a stationary page",9000);
-    report("Native connection recovered and blocked the same document");
+    await worker.evaluate(()=>{globalThis.oldHost=native;native.disconnect()});
+    await until(()=>worker.evaluate(()=>native && native!==oldHost && connected),
+      "Native host did not recover",9000);
+    assert.deepEqual((await call()).pass,second);
+    assert.ok(!await last.gate(),"Reconnect restarted waiting");
+    report("Native reconnect retained the original deadline and grant");
     await worker.evaluate(()=>[...pages.values()].find(p=>p.visible).port.disconnect());
+    await delay(1500);
+    assert.deepEqual((await call()).pass,second);
+    assert.ok(!await last.gate());
+    await webModes({restWeb:"whitelist"});
     await until(()=>last.hasText("1 分钟"),"Content port did not reconnect",8000);
-    report("Content port recovered without tab activation");
+    assert.equal((await call()).pass,null);
+    report("Content port recovered and rule change revoked the grant");
     await call("quit");
     await until(async()=>!(await last.gate()) && !fs.existsSync(file),"Gate survived shutdown");
     await last.reload();

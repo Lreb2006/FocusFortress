@@ -15,7 +15,22 @@ const singleMax=()=>state.config[study()?'studyMax':'restMax'];
 const daily=()=>state.config.daily;
 const remaining=()=>gate?gate.remaining:state.remaining;
 const limit=()=>gate?gate.limit:state.limit;
-const waitLeft=()=>gate?.seconds||0;
+const waitLeft=()=>gate?.deadline ? left(gate.deadline) : gate?.seconds||0;
+// Native snapshots can arrive late. Keep the digits aligned with the same
+// deadline between messages, without making any access decisions here.
+let digitTimer;
+function syncDigits(){
+  clearTimeout(digitTimer);
+  const waiting=gate?.state==='wait';
+  const end=waiting ? gate.deadline : state.pass?.end;
+  if(!end)return;
+  const ms=Math.max(0,end-Date.now());
+  const sec=Math.ceil(ms/1000);
+  const nodes=waiting ? $$('.digits',layer) : $$('.passLine .digits');
+  for(const node of nodes)roll(node,sec);
+  if(role==='strip')main.style.setProperty('--left',Math.min(1,ms/(1000*state.pass.total)));
+  if(ms>0)digitTimer=setTimeout(syncDigits,ms-(sec-1)*1000);
+}
 function spent(){
   const active=state.pass?Math.max(0,Math.min(Date.now(),state.pass.end)-state.pass.start):0;
   return Math.floor((state.spent+active)/1000);
@@ -214,7 +229,6 @@ function dashboard(data){
     $('#floating').innerHTML=state.pass?passLine():'';
   }
   syncSettings();
-  for(const digits of $$('.passLine .digits'))roll(digits,passLeft());
   for(const node of $$('.remain'))node.textContent=Math.ceil(remaining()/60);
   for(const node of $$('.spent'))node.textContent=duration(spent());
   for(const node of $$('.clockNow'))node.textContent=timelineInfo();
@@ -285,9 +299,8 @@ function receiveStrip(data){
       elapsed(data.seconds)+button('提前结束','finish','small')+'</div>'+
       '<div class="timeTrack" aria-hidden="true"><i></i><canvas class="timeSpark"></canvas></div>';
     redraw();
-  }else roll($('.digits'),data.seconds);
+  }
   main.classList.toggle('warning',data.warning);
-  main.style.setProperty('--left',Math.min(1,data.seconds/Math.max(1,data.total)));
 }
 function receive({data:message}){
   const {event,data,id,error}=message;
@@ -304,6 +317,7 @@ function receive({data:message}){
   if(event==='state')dashboard(data);
   if(event==='gate')receiveGate(data);
   if(event==='strip')receiveStrip(data);
+  syncDigits();
   if(error)notify(error);
   const callback=requests.get(id);
   requests.delete(id);

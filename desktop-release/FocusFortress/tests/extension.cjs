@@ -62,7 +62,7 @@ function simulation(userAgent = "Chrome/131") {
   };
   const scripting = {executeScript: async request => installed.push(request)};
   vm.runInNewContext(source, {
-    chrome: {tabs, runtime, scripting, windows}, URL, navigator:{userAgent},
+    chrome: {tabs, runtime, scripting, windows}, URL, crypto, navigator:{userAgent},
     setInterval(fn, ms) { assert.equal(ms, 1000); tick = fn; },
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
     clearTimeout(fn) { timers.delete(fn); }
@@ -188,7 +188,7 @@ test("An active grant survives reload and host change; local navigation releases
   assert.equal(env.count(), 1);
 });
 
-test("A dropped grant is rechecked on the stationary foreground document with no stale ticket", async () => {
+test("A bridge restart revalidates the same session and ignores stale replies", async () => {
   const env = simulation();
   const gate = await env.activate();
   await env.reply("active");
@@ -199,10 +199,11 @@ test("A dropped grant is rechecked on the stationary foreground document with no
   const [[retry, delay]] = env.timers;
   assert.equal(delay, 500);
   retry();
-  assert.equal(gate.messages.at(-1).state, "check");
-  await gate.onMessage.emit({action:"focus", visible:true, hidden:false});
   assert.equal(env.count(), 2);
-  assert.equal(env.requests.at(-1).ticket, "");
+  assert.match(stale.session, /^[0-9a-f]{32}$/);
+  assert.equal(env.requests.at(-1).session, stale.session);
+  assert.equal(env.requests.at(-1).ticket, "t1");
+  assert.equal(env.requests.at(-1).action, "poll");
   await env.reply("wait", {ticket:"new"});
   await env.reply("close", {}, stale);
   assert.equal(gate.messages.at(-1).state, "wait");
@@ -213,7 +214,7 @@ test("Recovery stops on backgrounding or repeated native host failure", async ()
   for (const hidden of [true, false]) {
     const env = simulation();
     const gate = await env.activate();
-    await env.reply("active");
+    await env.reply("wait");
     await env.bridge.onDisconnect.emit();
     if (hidden) await env.windows.onFocusChanged.emit(-1);
     for (let i=0; i<6 && env.timers.size; i++) {

@@ -136,7 +136,9 @@ class Engine:
             else:
                 if upcoming and not study:
                     g.end = min(g.end, upcoming)
-                if now - g.checkpoint >= 1000:
+                # A lost native connection has eight seconds to reattach.
+                # Do not charge the whole grace period if it never returns.
+                if now - g.checkpoint >= 1000 and (g.rule[0] == "app" or mono - g.last <= 1000):
                     self._checkpoint(now)
         if local_day(now) != self.day:
             self.day = local_day(now)
@@ -354,7 +356,8 @@ class Engine:
         delay = base["total"]
         elapsed = (mono - wait.started) / 1000 if wait.started is not None else 0
         if elapsed < delay:
-            return reply("wait", ticket=wait.ticket, seconds=math.ceil(delay - elapsed))
+            deadline = now + delay * 1000 - (mono - wait.started) if wait.started is not None else None
+            return reply("wait", ticket=wait.ticket, seconds=math.ceil(delay - elapsed), deadline=deadline)
         if (
             action != "approve"
             or not visible

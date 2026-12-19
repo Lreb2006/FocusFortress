@@ -93,6 +93,17 @@ test("Gate keeps forms and scroll, releases on disconnect, confirms and cancels 
         buttons: [...gate.querySelectorAll("button")].map(button => button.textContent)
       };
     }), {skin: "sakura", clock: "04:59", label: "04:59", clipped: true, buttons: ["取消访问"]});
+    // Delay a heartbeat for three seconds: all intervening digits must paint.
+    await page.evaluate(()=>{
+      const clock=gate.querySelector(".clock");
+      window.ticks=[];
+      new MutationObserver(()=>ticks.push(clock.getAttribute("aria-label")))
+        .observe(clock,{attributes:true,attributeFilter:["aria-label"]});
+      respond({state:"wait",host:location.hostname,seconds:12,total:15,
+               deadline:Date.now()+12000,ticket:"test",study:true});
+    });
+    await page.waitForFunction(()=>ticks.includes("00:09"),null,{timeout:3450});
+    assert.deepEqual(await page.evaluate(()=>ticks),["00:12","00:11","00:10","00:09"]);
     for (const [width, height] of [[1280, 720], [360, 640], [320, 480]]) {
       await page.setViewportSize({width, height});
       await show("choose");

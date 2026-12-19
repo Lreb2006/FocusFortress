@@ -1,4 +1,4 @@
-# FocusFortress 2.4.4
+# FocusFortress 2.4.5
 
 Windows 桌面程序。面板、等待窗和倒计时浮条均为独立的无标题栏窗口，使用系统 WebView2 运行时。打开面板无需启动浏览器，也无需安装 Python。浏览器扩展只用于网页拦截。
 
@@ -12,7 +12,7 @@ Windows 桌面程序。面板、等待窗和倒计时浮条均为独立的无标
 
 ## 版本更新
 
-v2.4.4 修复了网页娱乐期间通信中断后原标签页可能一直放行的问题。升级后，请在 `edge://extensions/` 或 `chrome://extensions/` 重新加载 FocusFortress，再刷新之前打开的网页。
+v2.4.5 修复了通信进程重启后网页重复等待的问题。升级后，请在 `edge://extensions/` 或 `chrome://extensions/` 重新加载 FocusFortress，再刷新之前打开的网页。
 
 从 v2.3.1 或更早版本升级，直接运行新版安装包并确认更新，无需先卸载。安装包仅替换程序文件，保留名单、主题、作息、记录、快捷方式和开机启动设置。
 
@@ -57,7 +57,9 @@ v2.4.4 修复了网页娱乐期间通信中断后原标签页可能一直放行�
 
 ## 范围与数据
 
-扩展处理已授权的 Chrome 和 Edge 普通网页，等待期间覆盖顶层页面，暂停该页面中的原生音视频。没有接管网络请求，网页资源仍可能加载。浏览器内部页、本机回环地址、扩展无权访问的页面及未启用扩展的配置不受管理。桌面端退出或连接中断时解除网页拦截。已连接的前台页面断线后会自动重试，恢复通信时重新检查权限。已经结算的授权不会续期。若桌面端长时间离线，重新启动后切回目标标签或刷新一次。
+扩展处理已授权的 Chrome 和 Edge 普通网页，等待期间覆盖顶层页面，暂停该页面中的原生音视频。没有接管网络请求，网页资源仍可能加载。浏览器内部页、本机回环地址、扩展无权访问的页面及未启用扩展的配置不受管理。
+
+通信短暂中断时扩展会尝试重连。距上次有效通信不超过 8 秒，原扩展会话的同一标签仍符合原规则时，继续使用原许可，不延长截止时间。其他标签不共享许可。已过期、已结算的许可不会恢复。桌面端退出或长时间失联后，重新启动时可切回目标标签或刷新一次。网页和桌面倒计时根据截止时间显示，放行与计费仍由桌面端决定。
 
 桌面端按当前用户的前台主窗口判断，软件可以先启动，随后窗口被收起。等待窗若没有焦点，点击等待窗即可开始。后台服务、系统对话框、其他用户的窗口不处理。程序不是开机前的系统封锁，托盘可以暂停、退出，登录自启默认关闭。
 
@@ -94,11 +96,12 @@ node --test tests/extension.cjs tests/extension-ui.cjs tests/packaged.cjs
 ..\buildenv\Scripts\python.exe -B tests/desktop_real.py --policy
 py -3.12 -B tests/browser_real.py --only msedge --installed-host
 py -3.12 -B tests/browser_real.py --only msedge --installed-host --five-minutes
+py -3.12 -B tests/browser_real.py --only msedge --installed-host --reconnect
 py -3.12 -B tests/browser_real.py --live
 py -3.12 -B tests/browser_real.py --only chrome --live --natural
 py -3.12 -B tests/browser_real.py --only chrome --live --fullwait --capture
 ```
 
-网页测试默认用本地内容，并验证前台页面断线后自动重新拦截。`--live` 使用未登录的真实 B 站首页；白名单、表单和视频测试使用受控内容。普通实测压缩等待参数，`--natural` 让一分钟许可自然走完，`--fullwait` 使用实际五分钟等待并在最后一秒切走。`--five-minutes` 单独复验休息时段的黑名单网页：等待 15 秒，选择 5 分钟，停留在同一标签页直到到期，检查拦截和扣时。`--capture` 保存浏览器实测截图到源码上一级。
+网页测试默认用本地内容，并验证前台页面断线后重新校验许可。`--live` 使用未登录的真实 B 站首页；白名单、表单和视频测试使用受控内容。普通实测压缩等待参数，`--natural` 让一分钟许可自然走完，`--fullwait` 使用实际五分钟等待并在最后一秒切走。`--five-minutes` 单独复验休息时段的黑名单网页：等待 15 秒，选择 5 分钟，停留在同一标签页直到到期，检查拦截和扣时。`--reconnect` 使用本地模拟的 X.com，检查连续显示的 15 秒等待数字及 10 分钟和 5 分钟授权在第 3 秒、第 27 秒断线后的恢复情况。`--capture` 保存浏览器实测截图到源码上一级。
 
 通信协议参考：[Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 和 [Edge Native Messaging](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging)。
