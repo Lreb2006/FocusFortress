@@ -13,6 +13,7 @@ LIMITS = {
     "restMax": (1, 240),
     "studyWait": (1, 1800),
     "restWait": (1, 1800),
+    "pauseMinutes": (1, 1440),
 }
 MODE_FIELDS = ("studyWeb", "studyApps", "restWeb", "restApps")
 MODES = ("off", "blacklist", "whitelist")
@@ -34,6 +35,7 @@ def defaults():
         "restMax": 20,
         "studyWait": 300,
         "restWait": 15,
+        "pauseMinutes": 5,
         "tomatoEnabled": False,
         "studyWeb": "blacklist",
         "studyApps": "blacklist",
@@ -99,6 +101,8 @@ def clean_config(raw):
         raise ValueError("主题无效")
     for field, (lo, hi) in LIMITS.items():
         if type(raw[field]) is not int or not lo <= raw[field] <= hi:
+            if field == "pauseMinutes":
+                raise ValueError("暂停时长请填写 1 至 1440 分钟的整数")
             raise ValueError("额度或等待时长超出范围")
     if any(raw[k] not in MODES for k in MODE_FIELDS):
         raise ValueError("限制模式无效")

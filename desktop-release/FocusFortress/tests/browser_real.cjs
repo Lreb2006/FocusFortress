@@ -82,6 +82,31 @@ async function run(){
     async function capture(p,name){
       if(process.env.FF_EVIDENCE==="1")await p.screenshot({path:path.join(work,channel+"-"+name+".png"),timeout:4500});
     }
+    if (process.env.FF_PAUSE_RESUME === "1") {
+      assert.equal((await call()).config.pauseMinutes,5);
+      await webModes({pauseMinutes:1});
+      const page=await open("https://fun.test/watch");
+      await until(()=>page.gate(),"Expected a restricted tab before pausing");
+      const started=Date.now();
+      const pause=await call("pause",{value:true});
+      assert.ok(pause.paused && pause.pauseUntil>=started+60000 && pause.pauseUntil<=Date.now()+60000);
+      await until(async()=>!await page.gate(),"Pause did not release the page");
+      await page.locator("input").fill("暂停期间输入");
+      report("Stationary tab released, waiting for one-minute automatic resume");
+      // Only the extension polls during the pause. No dashboard, reload or tab switch.
+      await until(()=>page.gate(),"Automatic resume did not restore the gate",67000);
+      assert.ok(Date.now()>=pause.pauseUntil,"Page blocked before the pause deadline");
+      const resumed=await call();
+      assert.equal(resumed.paused,false);
+      assert.equal(resumed.pauseUntil,null);
+      assert.equal(resumed.spent,0);
+      assert.deepEqual(resumed.log,[]);
+      assert.equal(await page.locator("input").inputValue(),"暂停期间输入");
+      assert.deepEqual(errors,[]);
+      report("Same page blocked after",Date.now()-started,"ms; no usage charged");
+      await call("quit");
+      return;
+    }
     if (process.env.FF_RECOVER === "1") {
       await context.route("https://x.com/**",r=>r.fulfill({body:html,contentType:"text/html; charset=utf-8"}));
       await webModes({restWeb:"blacklist",restWait:15});

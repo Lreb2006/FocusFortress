@@ -1,7 +1,7 @@
 const state={
-  page:'今日', list:'studySites', paused:false, manual:false, search:'',
+  page:'今日', list:'studySites', paused:false, pauseUntil:null, manual:false, search:'',
   slots:FF.slots, lists:{...FF.lists,allowedApps:[]},
-  settings:{...FF.settings,studyWeb:'blacklist',studyApps:'blacklist',restWeb:'off',restApps:'off'},
+  settings:{...FF.settings,pauseMinutes:5,studyWeb:'blacklist',studyApps:'blacklist',restWeb:'off',restApps:'off'},
   history:FF.records.slice(0,4).reverse().map(row=>({...row,seconds:row.min*60})),
   used:FF.quota.usedMin*60, pass:null
 };
@@ -86,6 +86,9 @@ document.addEventListener('submit',e=>{
   const values=Object.fromEntries(new FormData(form));
   if(form.id==='custom'){allow(Number($('input',form).value)*60);return;}
   if(form.id==='config'){
+    const pauseMinutes=Number(values.pauseMinutes);
+    if(state.paused)state.pauseUntil+=(pauseMinutes-state.settings.pauseMinutes)*60000;
+    state.settings.pauseMinutes=pauseMinutes;
     for(const id of Object.keys(fields))state.settings[id]=Number(values[id]);
     for(const id of Object.keys(toggles))state.settings[id]=Boolean(values[id]);
     for(const id of policyFields)state.settings[id]=values[id];
@@ -126,7 +129,11 @@ document.addEventListener('click',e=>{
   switch(name){
     case 'nav':
       state.page=i;break;
-    case 'pause': if(state.pass)finish();state.paused=!state.paused;break;
+    case 'pause':
+      if(state.pass)finish();
+      state.paused=!state.paused;
+      state.pauseUntil=state.paused?Date.now()+state.settings.pauseMinutes*60000:null;
+      break;
     case 'finish':finish();return;
     case 'apply': group=restrictedGroups()[0];picker();return;
     case 'targetType':group=i;picker();return;
@@ -169,6 +176,17 @@ document.addEventListener('keydown',e=>{
 window.addEventListener('hashchange',()=>setTheme(location.hash.slice(1)));
 let lastMinute=clock(),lastLeft=0;
 function tick(){
+  if(state.paused){
+    const sec=left(state.pauseUntil);
+    if(!sec){
+      state.paused=false;
+      state.pauseUntil=null;
+      if(state.page==='今日')render();
+    }else{
+      const digits=$('.pauseLine .digits');
+      if(digits)roll(digits,sec);
+    }
+  }
   if(modal==='wait'){
     const sec=waitLeft();
     if(!sec)chooseTime();

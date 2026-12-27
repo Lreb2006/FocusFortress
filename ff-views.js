@@ -74,12 +74,17 @@ function timeline(){
 function passLine(){
   return '<div class="passLine"><b>'+nodeText(state.pass.name)+'</b>'+elapsed(passLeft())+button('提前结束','finish','small')+'</div>';
 }
+function pauseLine(){
+  if(!state.pauseUntil)return '<strong>限制已暂停</strong>';
+  return '<span class="pauseLine minor"><span role="timer" aria-label="距离自动恢复">'+
+    elapsed(left(state.pauseUntil))+'</span>后自动恢复</span>';
+}
 function home(){
   const count=Math.ceil(remaining()/60);
   const limited=restrictedGroups().length>0;
   const specs=[modeStat('Web'),modeStat('Apps')];
   if(limited)specs.push(['单次上限',singleMax()+' min']);
-  const cta=state.pass?passLine():state.paused?'<strong>限制已暂停</strong>':!limited?'<span></span>':!remaining()?'<strong>今日额度已用完</strong>':action('申请娱乐','apply');
+  const cta=state.pass?passLine():state.paused?pauseLine():!limited?'<span></span>':!remaining()?'<strong>今日额度已用完</strong>':action('申请娱乐','apply');
   return `<div class="hero">
     <div class="status"><i></i><span>${mode()} ${clock()}</span></div>
     <div class="balance"><strong class="remain ${count>=100?'long':''}">${count}</strong><span>min left / ${daily()}m</span></div>
@@ -119,18 +124,22 @@ function recordsPage(){
   return title('使用记录','<b>今日已用 <span class="spent">'+duration(spent())+'</span></b>')+
     (state.pass?passLine():'')+'<div class="rows">'+state.history.map(row=>'<div class="row"><time>'+row.start+'</time><span class="minor">'+row.type+'</span><b class="grow">'+nodeText(row.name)+'</b><b>'+duration(row.seconds)+'</b></div>').join('')+'</div>';
 }
+function numberSetting(id,label,unit,max,help){
+  return '<div class="settingRow"><label for="'+id+'">'+label+'</label>'+helpButton(label,help)+
+    '<input id="'+id+'" name="'+id+'" type="number" required min="1" max="'+max+'" value="'+state.settings[id]+'"><span>'+unit+'</span></div>';
+}
 function settingsPage(){
+  const pause=numberSetting('pauseMinutes','暂停时长','分钟',1440,'从点击暂停开始计时，到时自动恢复限制');
   const inputs=Object.entries(fields).map(([id,[label,unit,max]])=>{
     const help=label.includes('等待')?'申请娱乐后需要等待的时间':label.includes('上限')?'每次申请最多可以使用的时间':'网站与软件每天共用的娱乐时间';
-    return '<div class="settingRow"><label for="'+id+'">'+label+'</label>'+helpButton(label,help)+
-      '<input id="'+id+'" name="'+id+'" type="number" required min="1" max="'+max+'" value="'+state.settings[id]+'"><span>'+unit+'</span></div>';
+    return numberSetting(id,label,unit,max,help);
   }).join('');
   const options=Object.entries(toggles).map(([id,label])=>
     '<div class="settingRow"><label for="'+id+'">'+label+'</label>'+
     (id.startsWith('tomato')?helpButton('番茄 ToDo 联动','检测到番茄 ToDo 正在专注时进入学习状态'):'')+
     '<input id="'+id+'" role="switch" type="checkbox" name="'+id+'" '+(state.settings[id]?'checked':'')+'></div>').join('');
   return '<form id="config">'+title('设置','<button class="solid">保存设置</button>')+
-    '<div class="cols"><div>'+modeSection('study','学习时段')+modeSection('rest','休息时段')+
+    '<div class="cols"><div>'+modeSection('study','学习时段')+modeSection('rest','休息时段')+pause+
     '<small class="minor" id="connection"></small></div><div>'+inputs+options+'</div></div>'+
     settingsFooter();
 }

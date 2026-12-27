@@ -185,6 +185,75 @@ class EngineCases(unittest.TestCase):
         self.assertEqual(self.app()["state"], "allow")
         self.assertEqual(self.engine.snapshot()["spent"], 5000)
 
+    def test_pause_defaults_and_legacy_settings(self):
+        self.assertEqual(defaults()["pauseMinutes"], 5)
+        legacy = dict(self.engine.config, skin="post", daily=90)
+        legacy.pop("pauseMinutes")
+        self.assertEqual(load_config(legacy), dict(legacy, pauseMinutes=5))
+        for invalid in (0, -1, 1441, True, 1.5, "5"):
+            with self.subTest(minutes=invalid), self.assertRaises(ValueError):
+                self.configure(pauseMinutes=invalid)
+        self.configure(pauseMinutes=1440)
+        self.engine.set_paused(True)
+        self.assertEqual(self.engine.snapshot()["pauseUntil"], self.now + 86400000)
+
+    def test_pause_settles_usage_once_and_rechecks_at_five_minutes(self):
+        ticket = self.approve(self.app, 600)
+        self.step(4)
+        self.engine.set_paused(True)
+        deadline = self.now + 300000
+        self.assertEqual(self.engine.snapshot()["pauseUntil"], deadline)
+        self.assertEqual(self.app(ticket=ticket)["state"], "allow")
+        self.now = deadline - 1
+        self.assertEqual(self.web()["state"], "allow")
+        self.assertEqual(self.engine.app_mode(), "off")
+        self.now = deadline
+        self.engine.tick()
+        self.assertFalse(self.engine.paused)
+        self.assertEqual(self.engine.app_mode(), "blacklist")
+        self.assertEqual(self.web()["state"], "wait")
+        self.assertEqual(self.app(ticket=ticket)["state"], "wait")
+        state = self.engine.snapshot(True)
+        self.assertIsNone(state["pauseUntil"])
+        self.assertIsNone(state["pass"])
+        self.assertEqual(state["spent"], 4000)
+        self.assertEqual([row["ms"] for row in state["log"]], [4000])
+
+    def test_repeated_pause_and_duration_edits_keep_original_start(self):
+        started = self.now
+        self.engine.set_paused(True)
+        self.step(65)
+        self.engine.set_paused(True)
+        self.assertEqual(self.engine.snapshot()["pauseUntil"], started + 300000)
+        self.configure(pauseMinutes=10)
+        self.assertEqual(self.engine.snapshot()["pauseUntil"], started + 600000)
+        self.configure(pauseMinutes=1)
+        self.assertFalse(self.engine.snapshot()["paused"])
+        self.assertEqual(self.app()["state"], "wait")
+
+    def test_pause_restart_early_resume_and_expiry_while_closed(self):
+        self.configure(pauseMinutes=2)
+        self.engine.set_paused(True)
+        deadline = self.now + 120000
+        self.engine.shutdown()
+        self.now += 30000
+        self.engine = self.open()
+        self.assertEqual(self.engine.snapshot()["pauseUntil"], deadline)
+        self.assertEqual(self.web()["state"], "allow")
+        self.engine.set_paused(False)
+        self.assertIsNone(self.engine.snapshot()["pauseUntil"])
+        self.assertEqual(self.web()["state"], "wait")
+        self.engine.shutdown()
+        self.engine = self.open()
+        self.assertFalse(self.engine.snapshot()["paused"])
+        self.engine.set_paused(True)
+        self.assertEqual(self.engine.snapshot()["pauseUntil"], self.now + 120000)
+        self.engine.shutdown()
+        self.now += 120001
+        self.engine = self.open()
+        self.assertIsNone(self.engine.snapshot()["pauseUntil"])
+        self.assertEqual(self.web()["state"], "wait")
+
     def test_reset_at_four_does_not_spend_new_day(self):
         self.now = int(datetime(2026, 12, 16, 3, 59, 36).timestamp() * 1000)
         self.engine.tick()

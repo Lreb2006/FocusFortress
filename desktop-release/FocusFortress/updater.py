@@ -172,7 +172,8 @@ class Updater:
                 if state["updateBusy"]:
                     raise RuntimeError("请先结束当前等待或娱乐")
                 args = [str(path), "--update"]
-                if state["paused"]:
+                # Timed pauses survive upgrades in SQLite, including expiry during setup.
+                if state["paused"] and state.get("pauseUntil") is None:
                     args.append("--start-paused")
                 if state["manual"]:
                     args.append("--start-manual")

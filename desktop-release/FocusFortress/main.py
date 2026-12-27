@@ -81,7 +81,7 @@ def run_desktop(server, tray_only):
 
     def handle_error(exc, value, tb):
         logging.error("Desktop error", exc_info=(exc, value, tb))
-        engine.set_paused(True)
+        engine.suspend()
         desktop.close()
         notify("已暂停限制，请从托盘重新打开面板")
 
@@ -104,16 +104,17 @@ def run_desktop(server, tray_only):
         if server.show_requested.is_set():
             server.show_requested.clear()
             panel.show()
-        if engine.paused != last_pause:
+        paused = engine.paused
+        if paused != last_pause:
             desktop.close()
-            tray.title = "FocusFortress 已暂停" if engine.paused else "FocusFortress"
+            tray.title = "FocusFortress 已暂停" if paused else "FocusFortress"
             tray.update_menu()
-            last_pause = engine.paused
+            last_pause = paused
         now = time.monotonic()
         if now - previous > 4 or not ctypes.windll.user32.GetForegroundWindow():
             engine.interrupt_wait()
         previous = now
-        if not engine.paused:
+        if not paused:
             desktop.tick()
 
     def finish(event):
@@ -132,7 +133,7 @@ def run_desktop(server, tray_only):
         root.mainloop()
     finally:
         stop.set()
-        engine.set_paused(True)
+        engine.suspend()
         desktop.close()
         panel.close()
         worker.join(timeout=2)

@@ -82,6 +82,9 @@ def packaged(folder, source=False):
     shutil.copyfile(sample, selector)
     config = defaults()
     config.update(slots=[], studyWeb="off", restApps="blacklist", tomatoEnabled=False, restWait=1, daily=2)
+    auto_resume = "--pause-resume" in sys.argv
+    if auto_resume:
+        config["pauseMinutes"] = 1
     config["lists"][2] = [{"name": str(sample)}]
     data = folder / "FocusFortress"
     data.mkdir()
@@ -184,6 +187,11 @@ def packaged(folder, source=False):
         info = endpoint(data)
         state = post(info, {"op": "state"}, "admin")
         assert state["config"] == config and state["paused"]
+        if auto_resume:
+            # No panel or browser polling. Keep the visible part of the test short.
+            deadline = state["pauseUntil"] / 1000
+            assert 50 < deadline - time.time() <= 60
+            time.sleep(max(0, deadline - time.time() - 6))
         path = launch(1)
         wait(lambda: USER.GetForegroundWindow() == handle, "Paused sample is not the foreground")
         time.sleep(0.6)
@@ -191,10 +199,15 @@ def packaged(folder, source=False):
         print("Paused tray did not intervene", flush=True)
         if USER.GetForegroundWindow() != handle:
             subprocess.run([sample, "focus", str(handle)], check=True, timeout=5)
-        post(info, {"op": "pause", "value": False}, "admin")
+        if not auto_resume:
+            post(info, {"op": "pause", "value": False}, "admin")
         wait(lambda: USER.IsIconic(handle) and surface(), "Gate not visible")
         state = post(info, {"op": "state"}, "admin")
         assert not state["paused"] and state["spent"] == initial and not state["pass"]
+        if auto_resume:
+            assert time.time() >= deadline and state["pauseUntil"] is None
+            print("Tray alone reblocked the open sample after the deadline without billing")
+            return
         print("Tray minimized exact target and showed a native gate", flush=True)
         strip = approve()
         invoke(strip, "提前结束")

@@ -55,6 +55,8 @@ class Engine:
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS settings (
                 id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS pause (
+                id INTEGER PRIMARY KEY CHECK(id=1), started INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS sessions (
                 ticket TEXT PRIMARY KEY, day TEXT NOT NULL, name TEXT NOT NULL,
                 started INTEGER NOT NULL, elapsed INTEGER NOT NULL CHECK(elapsed>=0));
@@ -71,7 +73,9 @@ class Engine:
         self.grant = None
         self.waiting = {}
         self.ended = {}
-        self.paused = False
+        pause = self.db.execute("SELECT started FROM pause WHERE id=1").fetchone()
+        self.pause_started = pause[0] if pause else None
+        self.suspended = False
         self.manual = False
         self.stopped = False
         self.web_clients = {}
@@ -111,8 +115,30 @@ class Engine:
             self.ended[g.owner] = (g, self.monotonic() + 8000)
         self.grant = None
 
+    @property
+    def pause_until(self):
+        if self.pause_started is not None:
+            return self.pause_started + self.config["pauseMinutes"] * 60000
+        return None
+
+    def _expire_pause(self, now):
+        if self.pause_started is not None and not self.pause_started <= now < self.pause_until:
+            with self.db:
+                self.db.execute("DELETE FROM pause WHERE id=1")
+            self.pause_started = None
+
+    @property
+    @synchronized
+    def paused(self):
+        # The tray checks this even when the panel and browser are closed.
+        if self.suspended:
+            return True
+        self._expire_pause(self.now())
+        return self.pause_started is not None
+
     def _tick(self):
         now, mono = self.now(), self.monotonic()
+        self._expire_pause(now)
         gap = now - self.last_tick
         self.last_tick = now
         if gap > 4500 or gap < -1000:
@@ -185,7 +211,24 @@ class Engine:
 
     @synchronized
     def set_paused(self, value):
-        self.paused = value
+        if value == self.paused:
+            return
+        started = self.now() if value else None
+        with self.db:
+            if value:
+                self.db.execute("INSERT OR REPLACE INTO pause VALUES(1, ?)", (started,))
+            else:
+                self.db.execute("DELETE FROM pause WHERE id=1")
+        self.pause_started = started
+        self.suspended = False
+        self.waiting.clear()
+        self.ended.clear()
+        self._tick()
+
+    @synchronized
+    def suspend(self):
+        """Release restrictions on shutdown or UI failure without starting a user pause."""
+        self.suspended = True
         self.waiting.clear()
         self.ended.clear()
         self._tick()
@@ -196,9 +239,11 @@ class Engine:
             raise ValueError("程序已退出")
         if type(revision) is not int or revision != self.revision:
             raise ValueError("其他窗口已修改设置，已重新读取")
-        if isinstance(raw, dict) and "skin" not in raw:
-            raw = {**raw, "skin": self.config["skin"]}
+        if isinstance(raw, dict):
+            raw = {"skin": self.config["skin"], "pauseMinutes": self.config["pauseMinutes"], **raw}
         config = clean_config(raw)
+        # Never extend a pause which expired just before the settings were saved.
+        self._expire_pause(self.now())
         if self.grant:
             self._checkpoint(self.now())
         with self.db:
@@ -244,7 +289,7 @@ class Engine:
     @synchronized
     def shutdown(self):
         if not self.stopped:
-            self.set_paused(True)
+            self.suspend()
             self.stopped = True
             self.db.close()
 
@@ -265,6 +310,7 @@ class Engine:
             if g
             else None,
             "paused": self.paused,
+            "pauseUntil": self.pause_until,
             "manual": self.manual,
             "updateBusy": bool(g) or any(mono - wait.last < 4000 for wait in self.waiting.values()),
             "study": study,

@@ -22,11 +22,11 @@ let digitTimer;
 function syncDigits(){
   clearTimeout(digitTimer);
   const waiting=gate?.state==='wait';
-  const end=waiting ? gate.deadline : state.pass?.end;
+  const end=waiting ? gate.deadline : state.paused ? state.pauseUntil : state.pass?.end;
   if(!end)return;
   const ms=Math.max(0,end-Date.now());
   const sec=Math.ceil(ms/1000);
-  const nodes=waiting ? $$('.digits',layer) : $$('.passLine .digits');
+  const nodes=waiting ? $$('.digits',layer) : $$('.passLine .digits,.pauseLine .digits');
   for(const node of nodes)roll(node,sec);
   if(role==='strip')main.style.setProperty('--left',Math.min(1,ms/(1000*state.pass.total)));
   if(ms>0)digitTimer=setTimeout(syncDigits,ms-(sec-1)*1000);
@@ -206,7 +206,7 @@ function dashboard(data){
     const c=data.config;
     state.lists={studySites:c.lists[0],entSites:c.lists[1],apps:c.lists[2],allowedApps:c.lists[3]};
     state.slots=c.slots;
-    state.settings={...c,autostart:data.autostart};
+    state.settings={pauseMinutes:5,...c,autostart:data.autostart};
     if(first)drawThumbnails();
     if(first||oldSkin!==c.skin)setTheme(c.skin);
   }
@@ -338,6 +338,7 @@ document.addEventListener('submit',e=>{
   }else if(form.id==='config'){
     const config={...state.config};
     for(const id of Object.keys(fields))config[id]=Number(values[id]);
+    config.pauseMinutes=Number(values.pauseMinutes);
     for(const id of policyFields)config[id]=values[id];
     for(const id of Object.keys(toggles))if(id!=='autostart')config[id]=Boolean(values[id]);
     confirmModes(config,()=>save(config,()=>notify('已保存'),Boolean(values.autostart)));

@@ -24,7 +24,7 @@ async function run(){
       const config={
         skin,lists:[sites(['notion.so','ankiweb.net']),sites(['bilibili.com','douyin.com','tieba.baidu.com','zhihu.com']),
                     sites(['Steam','哔哩哔哩','Discord']),[]],
-        daily:60,studyMax:10,studyWait:300,restMax:20,restWait:15,
+        daily:60,studyMax:10,studyWait:300,restMax:20,restWait:15,pauseMinutes:5,
         studyWeb:'blacklist',studyApps:'blacklist',restWeb:'off',restApps:'off',
         slots:[['08:30','12:00'],['14:00','17:30'],['19:00','22:30']].map(([start,end])=>({start,end,enabled:true}))
       };
@@ -97,6 +97,10 @@ async function run(){
     await page.evaluate(()=>{state.update=null;});
     await sample('sun');
     await screenshot('dashboard');
+    await page.evaluate(()=>pushSnapshot({revision:state.revision,paused:true,pauseUntil:Date.now()+300000}));
+    await page.getByRole('button',{name:'恢复限制'}).waitFor();
+    await screenshot('paused');
+    await sample('sun');
     for(const label of ['作息','名单','记录','设置']){
       await nav(label);
       if(label==='名单')await screenshot('lists');

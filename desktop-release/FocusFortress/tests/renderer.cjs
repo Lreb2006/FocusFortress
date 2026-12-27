@@ -42,8 +42,13 @@ async function run(){
     assert.equal(await page.locator('.balance strong').textContent(),'60');
     await click('暂停限制');
     await page.waitForFunction(()=>state.paused);
+    const pause = page.locator('.pauseLine .digits');
+    const initialSeconds=Number(await pause.getAttribute('data-time'));
+    assert.ok(initialSeconds>=298 && initialSeconds<=300);
+    await page.waitForFunction(initial=>Number(document.querySelector('.pauseLine .digits').dataset.time)===initial-1,initialSeconds);
     await click('恢复限制');
     await page.waitForFunction(()=>!state.paused);
+    assert.equal(await pause.count(),0);
     await nav('名单');
     await page.locator('[data-i=entSites]').click();
     await click('添加条目');
@@ -94,6 +99,8 @@ async function run(){
     await page.locator('#layer').waitFor({state:'hidden'});
     await nav('设置');
     assert.equal(await page.locator('#connection').textContent(),'扩展未连接');
+    assert.equal(await page.locator('#pauseMinutes').inputValue(),'5');
+    await page.locator('#pauseMinutes').fill('8');
     assert.deepEqual(await page.locator('#pages button').allTextContents(),['今日','作息','名单','记录','设置']);
     await page.locator('[name=daily]').fill('88');
     await page.locator('[name=studyApps][value=whitelist]+span').click();
@@ -132,6 +139,7 @@ async function run(){
     }
     await page.evaluate(()=>bridge.postMessage({op:'reload',id:-1}));
     data=await read();
+    assert.equal(data.config.pauseMinutes,8);
     assert.equal(data.config.daily,88);
     assert.deepEqual(['studyWeb','studyApps','restWeb','restApps'].map(k=>data.config[k]),
       ['off','whitelist','blacklist','whitelist']);

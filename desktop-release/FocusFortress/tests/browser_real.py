@@ -127,6 +127,7 @@ def exercise(channel, real_site):
                         "FF_NATURAL": "1" if "--natural" in sys.argv else "0",
                         "FF_FIVE": "1" if "--five-minutes" in sys.argv else "0",
                         "FF_RECOVER": "1" if "--reconnect" in sys.argv else "0",
+                        "FF_PAUSE_RESUME": "1" if "--pause-resume" in sys.argv else "0",
                         "FF_EVIDENCE": "1" if "--capture" in sys.argv else "0",
                     },
                 )
