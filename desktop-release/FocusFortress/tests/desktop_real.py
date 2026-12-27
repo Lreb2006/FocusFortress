@@ -32,7 +32,9 @@ COMPILER = Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
 
 
 def build_sample(folder):
-    sample = folder / "bilibili.exe"
+    # Exercise the entertainment close policy without matching common Bilibili rules
+    # in a separately installed instance on the same Windows desktop.
+    sample = folder / "ravenfortwitter.exe"
     subprocess.run(
         [
             str(COMPILER),
@@ -52,7 +54,10 @@ def build_sample(folder):
 
 def focus_gate(gate, selector, folder, wait):
     hwnd, pid = gate
-    if windows.has_foreground(pid) or USER.SetForegroundWindow(hwnd):
+    if windows.has_foreground(pid):
+        return
+    if USER.SetForegroundWindow(hwnd):
+        wait(lambda: windows.has_foreground(pid), "Gate activation did not complete")
         return
     # A frameless WebView host isn't a UIA focusable control. Use the
     # foreground WinForms launcher, with the expected process ID checked.
@@ -64,10 +69,18 @@ def focus_gate(gate, selector, folder, wait):
     try:
         wait(lambda: selector_path.exists() and selector_path.stat().st_size, "No selector")
         other = int(selector_path.read_text())
-        if USER.GetForegroundWindow() != other:
-            subprocess.run([selector, "focus", str(other)], check=True, timeout=20)
         signal.touch()
-        assert helper.wait(12) == 0
+        # The gate can receive focus while the selector itself is still starting.
+        # Don't leave the selector waiting for focus if the target already has it.
+        for _ in range(3):
+            if windows.has_foreground(pid) or helper.poll() is not None:
+                break
+            if USER.GetForegroundWindow() != other:
+                subprocess.run([selector, "focus", str(other)], check=True, timeout=5)
+            try:
+                helper.wait(1)
+            except subprocess.TimeoutExpired:
+                continue
         wait(lambda: windows.has_foreground(pid), "Gate did not receive focus")
     finally:
         if helper.poll() is None:
@@ -85,6 +98,8 @@ def packaged(folder, source=False):
     auto_resume = "--pause-resume" in sys.argv
     if auto_resume:
         config["pauseMinutes"] = 1
+    elif "--pause-unlimited" in sys.argv:
+        config["pauseUnlimited"] = True
     config["lists"][2] = [{"name": str(sample)}]
     data = folder / "FocusFortress"
     data.mkdir()
@@ -156,7 +171,10 @@ def packaged(folder, source=False):
         proc = subprocess.Popen([str(sample), str(path)])
         wait(lambda: path.exists() and path.stat().st_size, "Sample did not open", 25)
         handle = int(path.read_text())
-        assert windows._identity(handle).pid == proc.pid
+        identity = windows._identity(handle)
+        assert identity.pid == proc.pid
+        if not auto_resume and not config["pauseUnlimited"] and identity.kind() != "entertainment":
+            raise AssertionError("Run the close-policy test from a standalone Windows shell without package identity")
         if USER.GetForegroundWindow() != handle and not USER.IsIconic(handle):
             subprocess.run([str(sample), "focus", str(handle)], check=True, timeout=4)
         return path
@@ -192,6 +210,8 @@ def packaged(folder, source=False):
             deadline = state["pauseUntil"] / 1000
             assert 50 < deadline - time.time() <= 60
             time.sleep(max(0, deadline - time.time() - 6))
+        elif config["pauseUnlimited"]:
+            assert state["pauseUntil"] is None
         path = launch(1)
         wait(lambda: USER.GetForegroundWindow() == handle, "Paused sample is not the foreground")
         time.sleep(0.6)
@@ -209,12 +229,20 @@ def packaged(folder, source=False):
             print("Tray alone reblocked the open sample after the deadline without billing")
             return
         print("Tray minimized exact target and showed a native gate", flush=True)
+        if config["pauseUnlimited"]:
+            state = post(info, {"op": "pause", "value": True}, "admin")
+            assert state["paused"] and state["pauseUntil"] is None
+            wait(lambda: not USER.IsIconic(handle) and not surface(), "Pause did not restore the sample")
+            assert post(info, {"op": "state"}, "admin")["spent"] == initial
+            print("Manual resume blocked the open sample; unlimited pause restored it without billing")
+            return
         strip = approve()
         invoke(strip, "提前结束")
         assert proc.wait(5) == 0 and path.with_suffix(".hwnd.closed").exists()
         state = post(info, {"op": "state"}, "admin")
         assert not state["pass"] and initial < state["spent"] < 60000
         print("1-minute choice restored target; strip stopped it after", state["spent"] - initial, "ms", flush=True)
+        wait(lambda: not surface("Strip"), "Previous strip did not close")
         path = launch(2)
         approve()
         config["daily"] = 1
@@ -223,6 +251,7 @@ def packaged(folder, source=False):
         state = post(info, {"op": "state"}, "admin")
         assert not state["pass"] and state["spent"] == 60000 and not state["remaining"]
         print("Natural expiry closed the sample and stopped exactly at the daily cap", flush=True)
+        wait(lambda: not surface("Strip"), "Expired strip did not close")
         config.update(daily=2, restWait=15)
         post(info, {"op": "configure", "config": config, "revision": state["revision"]}, "admin")
         launch(3)

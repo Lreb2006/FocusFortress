@@ -206,7 +206,7 @@ function dashboard(data){
     const c=data.config;
     state.lists={studySites:c.lists[0],entSites:c.lists[1],apps:c.lists[2],allowedApps:c.lists[3]};
     state.slots=c.slots;
-    state.settings={pauseMinutes:5,...c,autostart:data.autostart};
+    state.settings={pauseMinutes:5,pauseUnlimited:false,...c,autostart:data.autostart};
     if(first)drawThumbnails();
     if(first||oldSkin!==c.skin)setTheme(c.skin);
   }
@@ -336,9 +336,8 @@ document.addEventListener('submit',e=>{
   if(form.id==='custom'){
     gateCommand('approve',Number($('input',form).value)*60);
   }else if(form.id==='config'){
-    const config={...state.config};
+    const config={...state.config,...pauseSettings(form)};
     for(const id of Object.keys(fields))config[id]=Number(values[id]);
-    config.pauseMinutes=Number(values.pauseMinutes);
     for(const id of policyFields)config[id]=values[id];
     for(const id of Object.keys(toggles))if(id!=='autostart')config[id]=Boolean(values[id]);
     confirmModes(config,()=>save(config,()=>notify('已保存'),Boolean(values.autostart)));

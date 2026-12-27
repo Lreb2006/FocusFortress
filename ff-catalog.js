@@ -83,6 +83,7 @@ function editItem(i){
 function saveList(config){
   state.search='';
   const draft=state.page==='设置'?new FormData($('#config')):null;
+  if(draft)draft.set('pauseMinutes',$('#pauseMinutes').value);
   save(config,()=>{
     closeLayer();
     render();
@@ -90,6 +91,7 @@ function saveList(config){
       const form=$('#config');
       for(const [name,value] of draft)form.elements.namedItem(name).value=value;
       for(const input of $$('input[type=checkbox]',form))input.checked=draft.has(input.name);
+      form.elements.pauseMinutes.disabled=form.elements.pauseUnlimited.checked;
       syncSettings();
     }
   });

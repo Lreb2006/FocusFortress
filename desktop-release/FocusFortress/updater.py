@@ -172,8 +172,8 @@ class Updater:
                 if state["updateBusy"]:
                     raise RuntimeError("请先结束当前等待或娱乐")
                 args = [str(path), "--update"]
-                # Timed pauses survive upgrades in SQLite, including expiry during setup.
-                if state["paused"] and state.get("pauseUntil") is None:
+                # Both pause modes persist in SQLite. Only legacy snapshots need this flag.
+                if state["paused"] and "pauseUntil" not in state:
                     args.append("--start-paused")
                 if state["manual"]:
                     args.append("--start-manual")

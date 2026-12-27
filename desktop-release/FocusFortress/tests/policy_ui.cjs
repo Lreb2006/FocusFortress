@@ -24,7 +24,7 @@ async function run(){
       const config={
         skin,lists:[sites(['notion.so','ankiweb.net']),sites(['bilibili.com','douyin.com','tieba.baidu.com','zhihu.com']),
                     sites(['Steam','哔哩哔哩','Discord']),[]],
-        daily:60,studyMax:10,studyWait:300,restMax:20,restWait:15,pauseMinutes:5,
+        daily:60,studyMax:10,studyWait:300,restMax:20,restWait:15,pauseMinutes:5,pauseUnlimited:false,
         studyWeb:'blacklist',studyApps:'blacklist',restWeb:'off',restApps:'off',
         slots:[['08:30','12:00'],['14:00','17:30'],['19:00','22:30']].map(([start,end])=>({start,end,enabled:true}))
       };
@@ -135,6 +135,7 @@ async function run(){
           last.focus();
           return {
             groups:$$('.segments input:checked').length,
+            pauseSwitch:$('#pauseUnlimited').clientWidth>0 && fits($('#pauseUnlimited')),
             logo:$('#homeMark').clientWidth>0 && fits($('#homeMark')),
             hint:!$('#hint').hidden && fits($('#hint')),
             rows:$$('.settingRow').every(el=>el.scrollWidth<=el.clientWidth+1),
@@ -142,7 +143,7 @@ async function run(){
             skin:document.documentElement.dataset.theme
           };
         });
-        assert.deepEqual(result,{groups:4,logo:true,hint:true,rows:true,form:true,skin},skin+' '+width);
+        assert.deepEqual(result,{groups:4,pauseSwitch:true,logo:true,hint:true,rows:true,form:true,skin},skin+' '+width);
         if(skin==='obsidian' && width===740)await screenshot('small');
       }
       console.log('All themes:',width,height);

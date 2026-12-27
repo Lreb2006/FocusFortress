@@ -121,6 +121,9 @@ label input{margin-left:auto}
 .passLine .digits{color:var(--accent);font-size:23px}
 .pauseLine{display:flex;gap:9px;align-items:center}
 .pauseLine .digits{color:var(--accent);font-size:18px;font-weight:650}
+.pauseToggle{margin-left:clamp(4px,1vw,12px);white-space:nowrap}
+#pauseMinutes:disabled,#pauseMinutes:disabled+span{color:var(--muted);opacity:.65}
+#pauseMinutes:disabled{cursor:not-allowed;background:transparent}
 #layer{position:absolute;inset:0;z-index:4;display:flex;overflow:auto;isolation:isolate;background:color-mix(in srgb,var(--page) 64%,transparent);backdrop-filter:blur(8px);padding:24px}
 .dialog{width:min(100%,490px);margin:auto;animation:pop .4s var(--spring);flex:none}
 .dialogInside{padding:27px;display:grid;gap:22px}

@@ -53,6 +53,13 @@ class UpdateCases(unittest.TestCase):
         self.assertTrue(stop.is_set())
         self.assertEqual(launch.call_args.args[0],
                          [str(self.job.folder / SETUP), "--update", "--start-paused", "--start-manual"])
+        # A persisted indefinite pause has a null deadline, not a missing field.
+        for deadline in (None, 123456789):
+            self.job.status["phase"] = "ready"
+            engine.snapshot.return_value["pauseUntil"] = deadline
+            self.job.install(engine, stop)
+            self.assertEqual(launch.call_args.args[0],
+                             [str(self.job.folder / SETUP), "--update", "--start-manual"])
         personal = self.root / SETUP
         personal.write_bytes(b"user download")
         clear_cached_setup(self.root)

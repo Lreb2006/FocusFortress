@@ -187,9 +187,15 @@ class EngineCases(unittest.TestCase):
 
     def test_pause_defaults_and_legacy_settings(self):
         self.assertEqual(defaults()["pauseMinutes"], 5)
+        self.assertFalse(defaults()["pauseUnlimited"])
         legacy = dict(self.engine.config, skin="post", daily=90)
+        legacy.pop("pauseUnlimited")
+        self.assertEqual(load_config(legacy), dict(legacy, pauseUnlimited=False))
         legacy.pop("pauseMinutes")
-        self.assertEqual(load_config(legacy), dict(legacy, pauseMinutes=5))
+        self.assertEqual(load_config(legacy), dict(legacy, pauseMinutes=5, pauseUnlimited=False))
+        for invalid in (1, 0, "false", None):
+            with self.subTest(unlimited=invalid), self.assertRaises(ValueError):
+                self.configure(pauseUnlimited=invalid)
         for invalid in (0, -1, 1441, True, 1.5, "5"):
             with self.subTest(minutes=invalid), self.assertRaises(ValueError):
                 self.configure(pauseMinutes=invalid)
@@ -230,6 +236,49 @@ class EngineCases(unittest.TestCase):
         self.configure(pauseMinutes=1)
         self.assertFalse(self.engine.snapshot()["paused"])
         self.assertEqual(self.app()["state"], "wait")
+
+    def test_unlimited_pause_survives_restart_until_manual_resume(self):
+        self.configure(pauseMinutes=8, pauseUnlimited=True)
+        self.assertFalse(self.engine.paused)
+        self.engine.set_paused(True)
+        self.engine.shutdown()
+        self.now += 2 * 86400000
+        self.engine = self.open()
+        state = self.engine.snapshot()
+        self.assertTrue(state["paused"])
+        self.assertIsNone(state["pauseUntil"])
+        self.assertEqual(state["config"]["pauseMinutes"], 8)
+        self.assertEqual(self.web()["state"], "allow")
+        self.assertEqual(self.app()["state"], "allow")
+        self.engine.set_paused(False)
+        self.assertEqual(self.web()["state"], "wait")
+        self.assertEqual(self.app()["state"], "wait")
+        self.assertEqual(self.engine.snapshot()["spent"], 0)
+        self.engine.shutdown()
+        self.engine = self.open()
+        self.assertFalse(self.engine.paused)
+        self.assertTrue(self.engine.config["pauseUnlimited"])
+
+    def test_switch_pause_modes_uses_original_start_and_never_revives_expired_pause(self):
+        self.engine.set_paused(True)
+        deadline = self.engine.pause_until
+        self.step(20)
+        self.configure(pauseUnlimited=True)
+        legacy = dict(self.engine.config, skin="post")
+        legacy.pop("pauseUnlimited")
+        self.engine.configure(self.engine.revision, legacy)
+        self.assertIsNone(self.engine.pause_until)
+        self.configure(pauseUnlimited=False)
+        self.assertEqual(self.engine.pause_until, deadline)
+        self.configure(pauseUnlimited=True)
+        self.now = deadline + 1
+        self.assertTrue(self.engine.paused)
+        self.configure(pauseUnlimited=False)
+        self.assertFalse(self.engine.paused)
+        self.engine.set_paused(True)
+        self.now = self.engine.pause_until
+        self.configure(pauseUnlimited=True)
+        self.assertFalse(self.engine.paused)
 
     def test_pause_restart_early_resume_and_expiry_while_closed(self):
         self.configure(pauseMinutes=2)

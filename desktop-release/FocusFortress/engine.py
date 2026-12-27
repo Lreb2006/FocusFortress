@@ -117,12 +117,13 @@ class Engine:
 
     @property
     def pause_until(self):
-        if self.pause_started is not None:
-            return self.pause_started + self.config["pauseMinutes"] * 60000
-        return None
+        if self.pause_started is None or self.config["pauseUnlimited"]:
+            return None
+        return self.pause_started + self.config["pauseMinutes"] * 60000
 
     def _expire_pause(self, now):
-        if self.pause_started is not None and not self.pause_started <= now < self.pause_until:
+        deadline = self.pause_until
+        if deadline is not None and not self.pause_started <= now < deadline:
             with self.db:
                 self.db.execute("DELETE FROM pause WHERE id=1")
             self.pause_started = None
@@ -240,7 +241,12 @@ class Engine:
         if type(revision) is not int or revision != self.revision:
             raise ValueError("其他窗口已修改设置，已重新读取")
         if isinstance(raw, dict):
-            raw = {"skin": self.config["skin"], "pauseMinutes": self.config["pauseMinutes"], **raw}
+            raw = {
+                "skin": self.config["skin"],
+                "pauseMinutes": self.config["pauseMinutes"],
+                "pauseUnlimited": self.config["pauseUnlimited"],
+                **raw,
+            }
         config = clean_config(raw)
         # Never extend a pause which expired just before the settings were saved.
         self._expire_pause(self.now())

@@ -1,4 +1,4 @@
-# FocusFortress 2.4.6
+# FocusFortress 2.4.7
 
 Windows 桌面程序。面板、等待窗和倒计时浮条均为独立的无标题栏窗口，使用系统 WebView2 运行时。打开面板无需启动浏览器，也无需安装 Python。浏览器扩展只用于网页拦截。
 
@@ -12,7 +12,7 @@ Windows 桌面程序。面板、等待窗和倒计时浮条均为独立的无标
 
 ## 版本更新
 
-v2.4.6 为「暂停限制」增加了自动恢复功能，默认暂停 5 分钟。从旧版在暂停中使用应用内更新时，首次从新版启动时开始计时。
+v2.4.7 新增「不限时」选项。升级保留原来的暂停时长和正在进行的倒计时，默认不启用「不限时」。
 
 从 v2.3.1 或更早版本升级，直接运行新版安装包并确认更新，无需先卸载。安装包仅替换程序文件，保留名单、主题、作息、记录、快捷方式和开机启动设置。
 
@@ -40,9 +40,14 @@ v2.4.6 为「暂停限制」增加了自动恢复功能，默认暂停 5 分钟�
 
 ## 暂停限制
 
-在首页或托盘菜单点击「暂停限制」，网站和软件暂时放行，不消耗娱乐额度。首页显示剩余时间，点击「恢复限制」可提前结束。到时按当前学习或休息时段的规则重新检查已打开的网页和软件。
+在首页或托盘菜单点击「暂停限制」，网站和软件暂时放行，不消耗娱乐额度。点击「恢复限制」即可按当前时段的规则重新检查已打开的网页和软件。
 
-在「设置」左侧的「暂停时长」填写 1 至 1440 之间的整数分钟，点击「保存设置」。修改对本次暂停也生效，按最初点击暂停的时间计算。关闭面板或重启程序不会重置计时。
+在「设置」左侧的「暂停时长」选择一种方式，点击「保存设置」：
+
+- 定时暂停：默认 5 分钟，可填写 1 至 1440 之间的整数分钟。首页显示倒计时，到时自动恢复。
+- 不限时：打开「不限时」开关后，暂停会一直保持到手动恢复。开关本身不会启动暂停。
+
+两种暂停都能在关闭面板或重启程序后保留。暂停期间修改设置会立即生效。关闭「不限时」时沿用上次的分钟数，从最初点击暂停时算起，已超时则立即恢复。
 
 ## 申请娱乐
 
@@ -100,6 +105,7 @@ node --test tests/extension.cjs tests/extension-ui.cjs tests/packaged.cjs
 ..\buildenv\Scripts\python.exe -B tests/desktop_real.py
 ..\buildenv\Scripts\python.exe -B tests/desktop_real.py --packaged
 ..\buildenv\Scripts\python.exe -B tests/desktop_real.py --packaged --pause-resume
+..\buildenv\Scripts\python.exe -B tests/desktop_real.py --packaged --pause-unlimited
 ..\buildenv\Scripts\python.exe -B tests/desktop_real.py --policy
 py -3.12 -B tests/browser_real.py --only msedge --installed-host
 py -3.12 -B tests/browser_real.py --only msedge --installed-host --five-minutes
@@ -112,6 +118,6 @@ py -3.12 -B tests/browser_real.py --only chrome --live --fullwait --capture
 
 网页测试默认用本地内容，并验证前台页面断线后重新校验许可。`--live` 使用未登录的真实 B 站首页；白名单、表单和视频测试使用受控内容。普通实测压缩等待参数，`--natural` 让一分钟许可自然走完，`--fullwait` 使用实际五分钟等待并在最后一秒切走。`--five-minutes` 单独复验休息时段的黑名单网页：等待 15 秒，选择 5 分钟，停留在同一标签页直到到期，检查拦截和扣时。`--reconnect` 使用本地模拟的 X.com，检查连续显示的 15 秒等待数字及 10 分钟和 5 分钟授权在第 3 秒、第 27 秒断线后的恢复情况。`--capture` 保存浏览器实测截图到源码上一级。
 
-`--pause-resume` 使用独立配置暂停一分钟，检查到期后原网页或软件窗口是否自动重新受限，并核对暂停期间的用量。
+`--pause-resume` 使用独立配置暂停一分钟，检查到期后原网页或软件窗口是否自动重新受限，并核对暂停期间的用量。网页测试还会验证不限时暂停后手动恢复能重新拦截并保留表单内容。桌面端用 `--packaged --pause-unlimited` 单独验证不限时暂停和手动恢复。
 
 通信协议参考：[Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 和 [Edge Native Messaging](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging)。

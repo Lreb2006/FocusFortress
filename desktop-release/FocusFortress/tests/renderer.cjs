@@ -15,7 +15,7 @@ async function run(){
   page.setDefaultTimeout(8000);
   const click=label=>page.getByRole('button',{name:label,exact:true}).first().click();
   const nav=async label=>{await click('导航');await click(label)};
-  const read=()=>page.evaluate(()=>({config:state.config,revision:state.revision,manual:state.manual,paused:state.paused}));
+  const read=()=>page.evaluate(()=>({config:state.config,revision:state.revision,manual:state.manual,paused:state.paused,pauseUntil:state.pauseUntil}));
   const settle=()=>page.waitForFunction(()=>!saving);
   const transport=createInterface({input:proc.stdout})[Symbol.asyncIterator]();
   try{
@@ -99,8 +99,13 @@ async function run(){
     await page.locator('#layer').waitFor({state:'hidden'});
     await nav('设置');
     assert.equal(await page.locator('#connection').textContent(),'扩展未连接');
-    assert.equal(await page.locator('#pauseMinutes').inputValue(),'5');
-    await page.locator('#pauseMinutes').fill('8');
+    const minutes=page.locator('#pauseMinutes');
+    const unlimited=page.locator('#pauseUnlimited');
+    assert.equal(await minutes.inputValue(),'5');
+    assert.equal(await unlimited.isChecked(),false);
+    await minutes.fill('8');
+    await unlimited.check();
+    assert.ok(await minutes.isDisabled());
     assert.deepEqual(await page.locator('#pages button').allTextContents(),['今日','作息','名单','记录','设置']);
     await page.locator('[name=daily]').fill('88');
     await page.locator('[name=studyApps][value=whitelist]+span').click();
@@ -113,6 +118,8 @@ async function run(){
     await page.locator('#layer').waitFor({state:'hidden'});
     assert.equal(await page.locator('[name=studyApps]:checked').inputValue(),'whitelist');
     assert.equal(await page.locator('[name=daily]').inputValue(),'88');
+    assert.ok(await minutes.isDisabled());
+    assert.equal(await minutes.inputValue(),'8');
     await page.locator('[name=studyWeb][value=off]+span').click();
     await page.locator('[name=restWeb][value=blacklist]+span').click();
     await page.locator('[name=restApps][value=whitelist]+span').click();
@@ -137,8 +144,15 @@ async function run(){
       await settle();
       assert.equal((await read()).config.skin,key);
     }
+    await click('暂停限制');
+    await page.waitForFunction(()=>state.paused);
+    await page.getByText('需手动恢复').waitFor();
+    assert.equal(await pause.count(),0);
     await page.evaluate(()=>bridge.postMessage({op:'reload',id:-1}));
     data=await read();
+    assert.equal(data.paused,true);
+    assert.equal(data.pauseUntil,null);
+    assert.equal(data.config.pauseUnlimited,true);
     assert.equal(data.config.pauseMinutes,8);
     assert.equal(data.config.daily,88);
     assert.deepEqual(['studyWeb','studyApps','restWeb','restApps'].map(k=>data.config[k]),
@@ -148,6 +162,16 @@ async function run(){
     assert.equal(data.config.skin,'sun');
     assert.equal(data.config.lists[1][0].name,'bilibili.com');
     assert.equal(data.manual,false);
+    await click('恢复限制');
+    await page.waitForFunction(()=>!state.paused);
+    await nav('设置');
+    assert.ok(await unlimited.isChecked());
+    await unlimited.uncheck();
+    assert.ok(await minutes.isEnabled());
+    assert.equal(await minutes.inputValue(),'8');
+    await click('保存设置');
+    await settle();
+    assert.equal((await read()).config.pauseUnlimited,false);
     await nav('记录');
     await nav('今日');
     assert.deepEqual(errors,[]);

@@ -36,6 +36,7 @@ def defaults():
         "studyWait": 300,
         "restWait": 15,
         "pauseMinutes": 5,
+        "pauseUnlimited": False,
         "tomatoEnabled": False,
         "studyWeb": "blacklist",
         "studyApps": "blacklist",
@@ -106,7 +107,7 @@ def clean_config(raw):
             raise ValueError("额度或等待时长超出范围")
     if any(raw[k] not in MODES for k in MODE_FIELDS):
         raise ValueError("限制模式无效")
-    if type(raw["tomatoEnabled"]) is not bool:
+    if type(raw["tomatoEnabled"]) is not bool or type(raw["pauseUnlimited"]) is not bool:
         raise ValueError("开关值无效")
     if raw["theme"] not in ("day", "night") or raw["tone"] not in ("blue", "orange", "mono"):
         raise ValueError("配色无效")

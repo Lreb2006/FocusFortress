@@ -84,9 +84,19 @@ async function run(){
     }
     if (process.env.FF_PAUSE_RESUME === "1") {
       assert.equal((await call()).config.pauseMinutes,5);
-      await webModes({pauseMinutes:1});
+      await webModes({pauseMinutes:1,pauseUnlimited:true});
       const page=await open("https://fun.test/watch");
       await until(()=>page.gate(),"Expected a restricted tab before pausing");
+      const unlimited=await call("pause",{value:true});
+      assert.equal(unlimited.paused,true);
+      assert.equal(unlimited.pauseUntil,null);
+      await until(async()=>!await page.gate(),"Unlimited pause did not release the page");
+      await page.locator("input").fill("手动恢复前输入");
+      await call("pause",{value:false});
+      await until(()=>page.gate(),"Manual resume did not restore the gate");
+      assert.equal(await page.locator("input").inputValue(),"手动恢复前输入");
+      report("Unlimited pause released the page; manual resume restored the gate");
+      await webModes({pauseUnlimited:false});
       const started=Date.now();
       const pause=await call("pause",{value:true});
       assert.ok(pause.paused && pause.pauseUntil>=started+60000 && pause.pauseUntil<=Date.now()+60000);
